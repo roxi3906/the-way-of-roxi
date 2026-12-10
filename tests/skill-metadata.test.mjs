@@ -288,6 +288,26 @@ test("every canonical skill keeps invocation portable across host agents", async
   assert.deepEqual(missingSignals, []);
 });
 
+test("auto-develop documents user journeys with external/internal tagging, collapsed screenshots, conditional video, and title copy format", async () => {
+  const autoDevelop = await readFile(path.join(skillsRoot, "auto-develop", "SKILL.md"), "utf8");
+  const executionReport = await readFile(
+    path.join(skillsRoot, "auto-develop", "references", "execution-report.md"),
+    "utf8",
+  );
+  const htmlReport = await readFile(
+    path.join(skillsRoot, "auto-develop", "references", "html-report.md"),
+    "utf8",
+  );
+
+  for (const content of [autoDevelop, executionReport, htmlReport]) {
+    assert.match(content, /`external`[^\n]*外部|外部[^\n]*`external`/i);
+    assert.match(content, /`internal`[^\n]*内部|内部[^\n]*`internal`/i);
+    assert.match(content, /collapsed by default/i);
+    assert.match(content, /\{chapterNumber\} \{chapterTitle\} \/ \{journeyId\} \{journeyTitle\}/);
+    assert.match(content, /video/i);
+  }
+});
+
 test("the locked skills CLI discovers every canonical skill", async () => {
   const names = await discoverSkillNames();
   const { stdout } = await execFileAsync(skillsCli, ["add", root, "--list"], {
