@@ -6,7 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { renderExecutionReport as render } from "../skills/auto-develop/scripts/render-execution-report.mjs";
+import {
+  formatJourneyCopyText,
+  inlineJourneyMedia,
+  renderExecutionReport as render,
+} from "../skills/auto-develop/scripts/render-execution-report.mjs";
 
 const rendererUrl = new URL("../skills/auto-develop/scripts/render-execution-report.mjs", import.meta.url);
 
@@ -330,5 +334,191 @@ test("CLI reads real inputs, writes standalone HTML and leaves source bytes inta
     assert.equal(await readFile(ledger.task.ledgerPath, "utf8"), original);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+const TINY_PNG_DATA_URI = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const TINY_MP4_DATA_URI = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDE=";
+
+function journeyFixture() {
+  return [
+    {
+      id: "J-01",
+      title: "提交报销单并完成多级审批",
+      source: "external",
+      sourceDetail: "会话提供：expense-approval-design.md + 实施方案 §2.1",
+      status: "passed",
+      entryPath: "/expenses/new -> /expenses/EXP-01",
+      specFile: "tests/e2e/expense-approval.spec.ts",
+      verifiedAt: "2026-12-10T09:18:42+08:00",
+      steps: [
+        { action: "进入新建报销单", result: "表单初始化完成" },
+        {
+          action: "提交并完成多级审批",
+          result: "状态变为已通过",
+          screenshots: [
+            {
+              src: TINY_PNG_DATA_URI,
+              caption: "链路完成态截图",
+              checkpoint: "完成态",
+              viewport: "1440x900",
+              capturedAt: "2026-12-10T09:18:42+08:00",
+            },
+          ],
+        },
+      ],
+      video: {
+        src: TINY_MP4_DATA_URI,
+        poster: TINY_PNG_DATA_URI,
+        title: "审批流转录屏",
+        reason: "包含异步状态轮询与提示过渡，单张静态截图不足以展示。",
+        capturedAt: "2026-12-10T09:18:42+08:00",
+      },
+    },
+    {
+      id: "J-02",
+      title: "断网刷新后自动恢复草稿",
+      source: "internal",
+      sourceDetail: "基于简要需求由 auto-develop 整理",
+      status: "passed",
+      entryPath: "/expenses/new",
+      specFile: "tests/e2e/draft-recovery.spec.ts",
+      verifiedAt: "2026-12-10T09:19:40+08:00",
+      steps: [
+        {
+          action: "断网并刷新页面",
+          result: "草稿完整恢复",
+          screenshots: [{ src: TINY_PNG_DATA_URI, caption: "恢复完成态" }],
+        },
+      ],
+    },
+  ];
+}
+
+test("user journeys render as chapter 02 with external/internal tags, collapsed screenshots, copy button, and conditional video", () => {
+  const { ledger, report } = fixture();
+  ledger.session.language = "zh-CN";
+  report.userJourneys = journeyFixture();
+  const html = render(ledger, report);
+
+  assert.ok(html.indexOf('id="overview"') < html.indexOf('id="journeys"'));
+  assert.ok(html.indexOf('id="journeys"') < html.indexOf('id="stages"'));
+  assert.match(html, /<span class="section-number">02<\/span>用户旅程/);
+  assert.match(html, /<span class="section-number">03<\/span>有价值的中间阶段/);
+  assert.match(html, /<span class="section-number">04<\/span>代码审查与修复/);
+  assert.match(html, /<span class="section-number">05<\/span>决策树/);
+  assert.match(html, /class="overview-journeys"/);
+  assert.match(html, /href="#journeys"/);
+  assert.match(html, /class="badge source-external">外部<\/span>/);
+  assert.match(html, /class="badge source-internal">内部<\/span>/);
+
+  // Copy button immediately follows each journey title with parent chapter + journey ID + title
+  assert.equal(
+    formatJourneyCopyText({ chapterNumber: "02", chapterTitle: "用户旅程", id: "J-01", title: "提交报销单并完成多级审批" }),
+    "02 用户旅程 / J-01 提交报销单并完成多级审批",
+  );
+  assert.match(
+    html,
+    /<h3>提交报销单并完成多级审批<\/h3><button type="button" class="journey-copy-btn" data-copy-journey="02 用户旅程 \/ J-01 提交报销单并完成多级审批"/,
+  );
+  assert.match(
+    html,
+    /<h3>断网刷新后自动恢复草稿<\/h3><button type="button" class="journey-copy-btn" data-copy-journey="02 用户旅程 \/ J-02 断网刷新后自动恢复草稿"/,
+  );
+
+  // Per-step screenshots start collapsed by default
+  assert.match(html, /data-step-toggle aria-expanded="false"/);
+  assert.match(html, /class="journey-step-panel" id="journey-1-step-2-panel" hidden/);
+  assert.match(html, /id="journey-lightbox"/);
+
+  // Video renders only on J-01, omitted on J-02
+  const j1Block = html.split('data-journey-id="J-01"')[1].split('data-journey-id="J-02"')[0];
+  const j2Block = html.split('data-journey-id="J-02"')[1].split('</section>')[0];
+  assert.match(j1Block, /<video controls/);
+  assert.match(j1Block, /包含异步状态轮询与提示过渡/);
+  assert.doesNotMatch(j2Block, /<video/);
+
+  // CSP includes tight data-only img-src and media-src plus exact script hash
+  assert.match(html, /img-src data:; media-src data:;/);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 1);
+  const hash = createHash("sha256").update(scripts[0][1]).digest("base64");
+  assert.ok(html.includes(`script-src 'sha256-${hash}'`));
+});
+
+test("user journeys validate sources, statuses, media URLs, and honest fallback requirements", () => {
+  const { ledger, report } = fixture();
+  report.userJourneys = journeyFixture();
+
+  // Invalid source rejected
+  const badSource = structuredClone(report);
+  badSource.userJourneys[0].source = "manual";
+  assert.throws(() => render(ledger, badSource), /journey source/i);
+
+  // Duplicate IDs rejected
+  const dupId = structuredClone(report);
+  dupId.userJourneys[1].id = "J-01";
+  assert.throws(() => render(ledger, dupId), /Duplicate user journey id/);
+
+  // Non-passed journey requires fallbackReason; failed journey blocked on completed report
+  const pendingWithoutReason = structuredClone(report);
+  pendingWithoutReason.userJourneys[0].status = "pending";
+  assert.throws(() => render(ledger, pendingWithoutReason), /fallbackReason/);
+  pendingWithoutReason.userJourneys[0].fallbackReason = "Headless browser unavailable in CI.";
+  assert.match(render(ledger, pendingWithoutReason), /Headless browser unavailable in CI\./);
+
+  const failedOnCompleted = structuredClone(report);
+  failedOnCompleted.userJourneys[0].status = "failed";
+  failedOnCompleted.userJourneys[0].fallbackReason = "Checkout assertion failed";
+  assert.throws(() => render(ledger, failedOnCompleted), /failed user journeys/i);
+
+  // Unsafe image and video sources rejected
+  for (const unsafeSrc of ["javascript:alert(1)", "data:text/html;base64,PGh0bWw+", "https://user:pass@example.invalid/a.png", "file:///etc/passwd"]) {
+    const badImg = structuredClone(report);
+    badImg.userJourneys[0].steps[1].screenshots[0].src = unsafeSrc;
+    assert.throws(() => render(ledger, badImg), /journey image source/i);
+  }
+  const badVideo = structuredClone(report);
+  badVideo.userJourneys[0].video.src = "javascript:alert(1)";
+  assert.throws(() => render(ledger, badVideo), /journey video source/i);
+
+  // Escaping protects against HTML injection in journey titles and provenance
+  const xssReport = structuredClone(report);
+  xssReport.userJourneys[0].title = '<img src=x onerror="alert(1)">';
+  const html = render(ledger, xssReport);
+  assert.ok(html.includes("&lt;img"));
+  assert.doesNotMatch(html, /onerror="alert\(1\)"/);
+});
+
+test("inlineJourneyMedia embeds local private media into data URIs and blocks path traversal", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "journey-media-"));
+  const outside = await mkdtemp(path.join(os.tmpdir(), "journey-outside-"));
+  try {
+    const pngBytes = Buffer.from(TINY_PNG_DATA_URI.split(",")[1], "base64");
+    const mp4Bytes = Buffer.from(TINY_MP4_DATA_URI.split(",")[1], "base64");
+    await writeFile(path.join(root, "j01.png"), pngBytes);
+    await writeFile(path.join(root, "j01.mp4"), mp4Bytes);
+    await writeFile(path.join(outside, "secret.png"), pngBytes);
+
+    const { ledger, report } = fixture();
+    report.userJourneys = journeyFixture();
+    report.userJourneys[0].steps[1].screenshots[0].src = "j01.png";
+    report.userJourneys[0].video.src = "j01.mp4";
+    report.userJourneys[0].video.poster = "j01.png";
+    const before = JSON.stringify(report);
+
+    const inlined = await inlineJourneyMedia(report, { baseDir: root });
+    assert.equal(JSON.stringify(report), before);
+    assert.equal(inlined.userJourneys[0].steps[1].screenshots[0].src, TINY_PNG_DATA_URI);
+    assert.equal(inlined.userJourneys[0].video.src, TINY_MP4_DATA_URI);
+    assert.match(render(ledger, inlined), /data:video\/mp4;base64/);
+
+    // Path traversal outside the report directory is rejected
+    const escapeReport = structuredClone(report);
+    escapeReport.userJourneys[0].steps[1].screenshots[0].src = path.join(outside, "secret.png");
+    await assert.rejects(() => inlineJourneyMedia(escapeReport, { baseDir: root }), /inside the report directory/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
   }
 });

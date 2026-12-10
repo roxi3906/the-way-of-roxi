@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile, rename, unlink, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { renderExecutionReport } from './render-execution-report.mjs';
+import { inlineJourneyMedia, renderExecutionReport } from './render-execution-report.mjs';
 
 const serviceName = 'auto-develop-report';
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -79,8 +79,9 @@ export async function startReportService({ ledgerPath, reportPath, outputPath, s
         return;
       }
       const ledger = JSON.parse(ledgerRaw);
-      const report = JSON.parse(reportRaw);
+      const rawReport = JSON.parse(reportRaw);
       if (typeof ledger.task?.ledgerPath !== 'string' || !path.isAbsolute(ledger.task.ledgerPath) || await realpath(ledger.task.ledgerPath) !== ledgerPath) throw new Error('Decision ledger path does not match the service input');
+      const report = await inlineJourneyMedia(rawReport, { baseDir: path.dirname(reportPath) });
       const snapshot = renderExecutionReport(ledger, report);
       const revision = digest(snapshot);
       const liveHtml = renderExecutionReport(ledger, report, { live: true }).replace('</head>', `<meta name="report-revision" content="${revision}"></head>`);

@@ -37,6 +37,40 @@ The presentation input has this shape. The following is an example, not evidence
   "trackingItems": [
     { "platform": "Configured tracker", "title": "Report delivery", "url": "https://tracker.example.invalid/items/parent", "status": "In progress" }
   ],
+  "userJourneys": [
+    {
+      "id": "J-01",
+      "title": "Submit expense report and complete multi-level approval",
+      "source": "external",
+      "sourceDetail": "Provided in session: expense-approval-design.md and implementation plan §2.1",
+      "status": "passed",
+      "entryPath": "/expenses/new -> /expenses/EXP-2026-0418",
+      "specFile": "tests/e2e/expense-approval.spec.ts",
+      "verifiedAt": "2026-09-07T10:15:00+08:00",
+      "steps": [
+        { "action": "Open new expense form", "result": "Form initializes with defaults" },
+        {
+          "action": "Submit expense and complete approvals",
+          "result": "Status transitions to approved",
+          "screenshots": [
+            {
+              "src": "j01-complete.png",
+              "caption": "Completion state after multi-level approval",
+              "checkpoint": "Completion",
+              "viewport": "1440x900",
+              "capturedAt": "2026-09-07T10:15:00+08:00"
+            }
+          ]
+        }
+      ],
+      "video": {
+        "src": "j01-walkthrough.webm",
+        "title": "End-to-end walkthrough",
+        "reason": "Async status polling and toast transition cannot be shown in a single screenshot.",
+        "capturedAt": "2026-09-07T10:15:00+08:00"
+      }
+    }
+  ],
   "stages": [
     {
       "title": "Existing schema compatibility",
@@ -101,6 +135,10 @@ Each item has nonempty `platform`, user-readable `title`, actual `status`, and a
 After verified draft-PR creation, append the short post-merge cleanup reminder in chat. Otherwise chat closeout only needs a short result and the live report, offline snapshot, original JSON, and verified PR links, plus any material blocker or required action. Preserve detailed evidence in the report instead of repeating it in chat.
 
 `stages`, `reviews`, `verification`, and `records` are arrays. Keep empty arrays when no entries exist; `reviewSummary` must explain whether review ran and found nothing or has not run. A review entry's `status` is `fixed`, `unresolved`, or `deferred`; describe a missing repair or verification honestly in the corresponding strings. Only `fixed` findings are compatible with completed delivery. Sort findings by severity. Omit `pr` entirely when no verified PR exists. Never insert a placeholder PR link.
+
+`userJourneys` is an optional array that inserts chapter `02` (**User journeys** / **用户旅程**) right after **Task overview** and shifts **Milestones**, **Code review & fixes**, and **Decision tree** to `03`, `04`, and `05`. Reports that omit `userJourneys` retain the legacy four-chapter layout (`01`–`04`). Each journey requires a unique nonempty `id`, `title`, `source` (`"external"` for journeys derived from a design draft and implementation plan supplied in the session at task startup, displayed as `External` / `外部`; `"internal"` for journeys derived by `auto-develop` from a brief user requirement, displayed as `Internal` / `内部`), `sourceDetail`, `status` (`"passed"`, `"pending"`, or `"failed"`), and a nonempty `steps` array (`action`, `result`, optional `num`, and optional `screenshots`). Non-`passed` journeys require a nonempty `fallbackReason`, and completed reports reject `failed` journeys. Optional `video` (`src`, `reason`, optional `title`, `poster`, `capturedAt`) renders only when present so journeys without video omit the media block cleanly. Each journey heading includes an inline copy button immediately after its title that copies `{chapterNumber} {chapterTitle} / {journeyId} {journeyTitle}` (for example `02 用户旅程 / J-01 提交报销单并完成多级审批`). Per-step E2E screenshots start collapsed by default (`aria-expanded="false"`, `hidden` panel), expand inline on click or via the chain's expand-all control, and open a fullscreen inspection lightbox on click.
+
+The renderer accepts validated image/video `data:` URIs (`image/png`, `image/jpeg`, `image/webp`, `image/gif`, `image/svg+xml`; `video/mp4`, `video/webm`, `video/ogg`) and credential-free HTTP(S) URLs, rejecting unsafe schemes such as `javascript:` or `data:text/html`. When rendering via the CLI or live service, `inlineJourneyMedia` automatically converts local image/video files stored inside the report's private planning directory into self-contained `data:` URIs without mutating `report.json` or reading outside that directory. Keep captured E2E screenshots and videos inside the same Git-ignored planning directory so snapshots stay offline and outside Git.
 
 Use the current session language for all human-readable input. The renderer provides English and Simplified Chinese interface labels according to `session.language`; for another language, pass a `labels` object translating every key in the renderer's `copy.en` map. `labels` also allows explicit destination wording overrides. Tracking headings use `parentTask`, `childTasks`, and `workflowStatus`; older custom translations fall back to their existing `tracking` and `outcome` labels when those new keys are absent. Technical literals and status enum values remain unchanged. For ledger text recorded in an earlier language, use the exported `renderExecutionReport` function with a display-only clone whose human-readable values have been translated; preserve all fixed keys, IDs, references, timestamps, technical literals, and decision ordering. Reconcile that clone with the original ledger before rendering and never persist it over the original. The standard CLI renders the ledger as recorded and does not translate content.
 
