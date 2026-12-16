@@ -243,6 +243,7 @@ npx skills add roxi3906/the-way-of-roxi --skill session-cleanup --agent codex cl
 
 - Matches session-cleanup intent across English and Chinese, with explicit invocation available on every supported host
 - Verifies the hosting platform's merged state, PR base and head identities, unchanged remote head, local ancestry, worktree cleanliness and occupancy, and delivery ownership before proposing mutations
+- Traces past and nested delegations to other machines. The plan and final summary list each session link and absolute path separately by machine for manual archive selection. Offline entries retain their last-known details. General cleanup approval leaves these items untouched.
 - Includes separate remote head-branch and local task-branch deletion entries whenever every safety check passes; never treats a merely closed PR as merged
 - Blocks core Git, worktree, and document cleanup as a unit when any core gate fails; an unavailable bound work item does not block independently safe local cleanup
 - Moves task-private documents and durable audit evidence into `.ai/session-archive/<delivery-id>/` under the main repository, verifying Git isolation and refusing overwrites
