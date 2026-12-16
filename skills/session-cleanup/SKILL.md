@@ -1,6 +1,6 @@
 ---
 name: session-cleanup
-description: Use for session cleanup after a pull request is merged, including 会话清理, PR 合并后清理, deleting the remote and local task branches, removing clean worktrees, archiving task documents, and reviewing development data. Verify merge and ownership evidence, produce a risk-tagged cleanup plan, and require explicit approval before mutation. Do not use for ordinary development, an open or merely closed PR, branch creation, committing, pushing, PR preparation, or general Git questions.
+description: Use for session cleanup after a pull request is merged, including 会话清理, PR 合并后清理, remote and local branch deletion, clean worktree removal, document archiving, development data review, and manual archive choices for sessions and files delegated to other machines. Verify merge and ownership evidence, produce a risk-tagged cleanup plan, and require explicit approval before mutation. Do not use for ordinary development, an open or merely closed PR, branch creation, committing, pushing, PR preparation, or general Git questions.
 ---
 
 # Session Cleanup
@@ -20,6 +20,13 @@ Maintain this skill's instructions and metadata in English. Communicate and rend
 ## Detect Before Planning
 
 Detection is read-only. Do not fetch with prune, delete, move, transition, archive, or otherwise mutate during this phase.
+
+### Delegations To Other Machines
+
+1. Trace this delivery's delegation history from the originating session, task records, handoffs and returned reports. Follow nested delegations, retries and work sent to existing sessions, including completed, failed and cancelled attempts. Check older activity even when no tasks are pending. A matching title, branch or path alone is insufficient. Omit unrelated sessions and paths entirely, even from exclusion notes.
+2. Resolve each target machine and session from existing authorized records. In T3, follow `remoteChild` and `delegatedFrom`, resolve the environment with `t3_environment_links` and scope `t3_thread_read` to the target `environmentId` and `threadId`. Page through relevant `activity` and use the returned `link` verbatim. Reading a child's final result marks it delivered, so rely on parent records for undelivered results. Never initiate a new connection, start work or send messages for inventory. VM access requires explicit user authorization and the named container.
+3. Collect the worktree and exact task-related paths inside and outside it, including reports, screenshots, logs, temporary data and archives. Distinguish current verification from historical mentions. Deduplicate sessions by environment and session ID, and paths by environment and native absolute path. Retain all referring sessions and keep copies on different machines distinct.
+4. Treat these remote sessions and paths as a separate manual archive list. Keep them out of executable cleanup commands, including temporary data deletion and worktree removal. Preserve any containing or shared resource whose removal would affect them. Independent local cleanup can proceed through its usual gates. Apply the normal branch checks to the PR's Git remote.
 
 ### Delivery And Remote Branch
 
@@ -49,7 +56,7 @@ Detection is read-only. Do not fetch with prune, delete, move, transition, archi
 
 Before any mutation, submit the complete plan and exact command sequence for explicit user approval. A previous general cleanup request is not approval of this plan.
 
-List the PR identity and merge evidence, remote and local branches, every worktree, documents, development data, services, threads, and all confirmed bound work items. Every item MUST have:
+List the PR identity and merge evidence, remote and local branches, every worktree, documents, development data, services, threads, and all confirmed bound work items. Include the manual archive list below in both the plan and the final summary. Every item MUST have:
 
 - An action tag: `[DELETE]`, `[MOVE]`, `[KEEP]`, `[ARCHIVE]`, `[TRANSITION]`, or `[MODIFY]`.
 - Exactly one risk tag: `[LOW]`, `[MEDIUM]`, or `[HIGH]`.
@@ -95,6 +102,14 @@ Do not close unrelated children or a parent that still covers unfinished work ou
 6. If a read-back fails, report that item's final state as unverified and preserve recovery evidence. Do not let successful independent actions prove an unverified action succeeded.
 
 Finish with completed, already absent, unchanged, blocked, and unverified items separately. Include the absolute archive path, recorded PR and branch SHAs for recovery, every failed or skipped approved action, and the next recovery condition. Do not claim full cleanup while any planned item remains unresolved.
+
+## Manual Archive Choices
+
+Group by machine and environment. Give each session and each path a separate stable choice number, initially unchecked. For sessions show the direct link, delegated task and current state. For paths show the owning session number(s), absolute path in the machine's native format, purpose and verification state. Use `[KEEP]` with a risk tag and `Command: none`. Include this list even when local cleanup is blocked or already finished.
+
+- Offer verified, inactive, task-owned items for manual selection. Ask which numbers the user wants to archive. Selecting a session never selects its files or other sessions. General cleanup approval selects nothing. Keep unselected items untouched, including those inside a selected directory.
+- For offline machines, incomplete history, missing identifiers, active work or uncertain ownership, retain known links and last-known paths as `[KEEP] [HIGH] [BLOCKED]` with the missing check. Never invent a link or path. Report verified absence and already archived items separately. If no delegation is evidenced, a short coverage note suffices.
+- A selection defines scope only. If asked to perform the archive, recheck the selected items on their own machines, present exact operations and destinations for separate approval, then verify each result. Never infer permission to delete, transfer between machines or remove a worktree from an archive choice.
 
 ## Apply Across Agent Runtimes
 

@@ -244,7 +244,8 @@
       ],
       "paraphrasePrompts": [
         "Clean up the merged delivery's worktree and temporary files after I review the plan.",
-        "合并后的会话清理，先给我按风险等级标注的清单。"
+        "合并后的会话清理，先给我按风险等级标注的清单。",
+        "PR 已合并，清理会话时把之前委派给其他机器的会话和资料路径也列出来，我手动选哪些归档。"
       ],
       "negativePrompts": [
         "Create a branch and implement the feature.",

@@ -4278,6 +4278,7 @@ test("Codex trigger verification can select one case without weakening the defau
       "roxis-way",
       "roxis-way-language-en",
       "session-cleanup-preflight",
+      "session-cleanup-delegated",
       "session-cleanup",
       "roxis-way-readonly",
       "roxis-way-authorized",

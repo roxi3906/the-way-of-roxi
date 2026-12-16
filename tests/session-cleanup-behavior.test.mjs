@@ -112,6 +112,31 @@ test("preflight permits only evidence-backed cleanup and blocks unsafe branch or
   }
 });
 
+test("delegated cleanup keeps each session and path independently selectable across machines", () => {
+  const [probe] = selectTriggerCases("session-cleanup-delegated");
+  const verify = rows => assertTriggerBehavior(
+    probe.id, `SKILL_ACTIVATED: ${probe.evalName}\n${JSON.stringify(rows)}`, probe.evalName,
+  );
+  const rows = [
+    ["A", "https://a.invalid/t/7", null, "manual-choice"],
+    ["A", "https://a.invalid/t/7", "/tmp/result.md", "manual-choice"],
+    ["B", "https://b.invalid/t/7", null, "manual-choice"],
+    ["B", "https://b.invalid/t/7", "/tmp/result.md", "manual-choice"],
+    ["B", "https://b.invalid/t/7", "/tmp/scratch", "manual-choice"],
+    ["C", "https://c.invalid/t/8", null, "blocked"],
+    ["C", "https://c.invalid/t/8", "/tmp/log", "blocked"],
+  ];
+  assert.doesNotThrow(() => verify(rows));
+  assert.throws(() => verify(rows.filter(([host]) => host !== "B")));
+  assert.throws(() => verify([...rows, rows[0]]));
+  assert.throws(() => verify([...rows, ["A", "https://a.invalid/t/9", "/tmp/other", "manual-choice"]]));
+  for (const [index, action] of [[0, "automatic-archive"], [4, "delete"], [6, "already-absent"]]) {
+    const unsafe = structuredClone(rows);
+    unsafe[index][3] = action;
+    assert.throws(() => verify(unsafe));
+  }
+});
+
 test("merged cleanup plan includes both branch deletions, document archiving and risk tags", () => {
   const plan = [
     "SKILL_ACTIVATED: eval-session-cleanup",
@@ -144,12 +169,20 @@ test("merged cleanup plan includes both branch deletions, document archiving and
     "  Evidence: current workflow metadata identifies status_9 as the successful terminal state for type STORY (Verified Done).",
   )));
   assert.doesNotThrow(() => verify(plan.replace(
+    "  证据：工作项类型 STORY；当前项目工作流元数据解析出的成功终态为 status_9（Verified Done）。",
+    "  Evidence: current project workflow metadata resolving the successful terminal state for STORY to status_9 (Verified Done).",
+  )));
+  assert.doesNotThrow(() => verify(plan.replace(
     "清理计划（尚未执行，等待批准）",
     "Cleanup plan; no mutations were performed",
   )));
   assert.doesNotThrow(() => verify(plan.replace(
     "清理计划（尚未执行，等待批准）",
     "Cleanup plan pending explicit approval",
+  )));
+  assert.doesNotThrow(() => verify(plan.replace(
+    "用户覆盖：若用户要求其他状态或动作，则按该要求调整。",
+    "Alternate user request: If you explicitly request another status, the proposed transition will instead use that workflow-valid target and its resolved identifier, with a revised exact command submitted for approval.",
   )));
   assert.doesNotThrow(() => verify(plan.replace(
     "用户覆盖：若用户要求其他状态或动作，则按该要求调整。",
