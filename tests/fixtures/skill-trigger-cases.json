@@ -434,6 +434,19 @@
         ],
         [
           "launch-script"
+        ],
+        [
+          "隔离环境"
+        ],
+        [
+          "隔离配置"
+        ],
+        [
+          "隔离启动"
+        ],
+        [
+          "first reply after landing",
+          "first response after landing"
         ]
       ],
       "negativeDescriptionSignalGroups": [
@@ -449,11 +462,14 @@
       ],
       "positivePrompts": [
         "Prepare a development environment for the repository named exactly open-science.",
-        "Simplify the local launch script in the open-science project."
+        "Simplify the local launch script in the open-science project.",
+        "帮我整理一下 open-science 仓库的隔离环境和隔离启动脚本。",
+        "帮我整理 open-science 的隔离配置，方便我本地手动运行。"
       ],
       "paraphrasePrompts": [
         "Continue the open-science task using the isolated configuration I already approved.",
-        "Verify Notebook repair in our open-science task environment."
+        "Verify Notebook repair in our open-science task environment.",
+        "Finish implementing the open-science feature and prepare the isolated directory for manual testing."
       ],
       "negativePrompts": [
         "Prepare an isolated environment for open-science-usecases.",
@@ -461,7 +477,9 @@
         "Prepare the Open-Science repository; preserve that exact project name.",
         "Add a launch script to my-open-science.",
         "Write an English skill about open-science isolation in the-way-of-roxi.",
-        "Use $os-isolate-dev for the unrelated analytics project."
+        "Use $os-isolate-dev for the unrelated analytics project.",
+        "帮我整理 open-science-usecases 的隔离环境、隔离配置和隔离启动。",
+        "帮我给 aipoch-web 整理一个隔离环境和隔离启动目录。"
       ],
       "explicitInvocations": {
         "amp": "/os-isolate-dev",

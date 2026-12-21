@@ -36,7 +36,7 @@ It currently ships seven skills:
 - `skills/auto-develop/`: Explicitly invoked autonomous delivery with project-management phase synchronization, implementation, deep review, recommended fixes, a draft PR, and a traceable decision tree.
 - `skills/roxis-way/`: Reusable collaboration, implementation, testing, language, and delivery rules for any user.
 - `skills/session-cleanup/`: Evidence-gated merged-delivery cleanup with remote and local branch deletion, document archiving, development-data review, risk-tagged plans, explicit approval, and read-back.
-- `skills/os-isolate-dev/`: Task environment isolation, preparation, launch scripts, and verification only for the exact, case-sensitive project name `open-science`.
+- `skills/os-isolate-dev/`: Project-gated (`open-science` only) environment isolation, launch scripts, explicit `隔离环境`/`隔离配置`/`隔离启动` setup, and first-turn post-landing manual-run handoff.
 - `skills/tapd-sync/`: Session-aware TAPD work-item matching, binding, parent phase progress, selective child creation, and evidence-driven completion.
 - `skills/tapd-summary/`: Explicitly invoked, read-only daily work and next-day plan summaries grouped by project.
 - `skills/visual-companion/` (Visual Companion): Offers optional low-fidelity HTML, project-matched high-fidelity HTML, or mock-only UI/UX changes inside the real project after the normal response.

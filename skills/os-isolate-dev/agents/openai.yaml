@@ -1,7 +1,7 @@
 interface:
   display_name: "os-isolate-dev"
   short_description: "Isolated development only for exact open-science projects"
-  default_prompt: "Use $os-isolate-dev only if the target project name exactly equals open-science; preserve this task's isolation choice and separate environment preparation from startup."
+  default_prompt: "Use $os-isolate-dev only when the target repo exactly equals open-science; handle 隔离环境/隔离配置/隔离启动 requests and proactively organize a manual-run isolated directory once after development lands."
 
 policy:
   allow_implicit_invocation: true
