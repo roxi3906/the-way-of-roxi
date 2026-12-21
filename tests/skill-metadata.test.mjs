@@ -250,6 +250,21 @@ test("os-isolate-dev enforces open-science-only auto-triggers and first-turn pos
   assert.match(contents, /Do not repeat it on subsequent follow-up turns/i);
 });
 
+test("os-isolate-dev covers required startup env vars and isolated auto-install for micromamba and Python", async () => {
+  const contents = await readFile(path.join(skillsRoot, "os-isolate-dev", "SKILL.md"), "utf8");
+
+  assert.match(contents, /unset ELECTRON_RUN_AS_NODE/);
+  assert.match(contents, /unset PYTHONHOME PYTHONPATH VIRTUAL_ENV CONDA_PREFIX/);
+  assert.match(contents, /`OPEN_SCIENCE_E2E_STORAGE_ROOT`[^\n]+legacy `\$HOME` data folders/i);
+  assert.match(contents, /`MAMBA_ROOT_PREFIX`[^\n]+`CONDA_PKGS_DIRS`[^\n]+`CONDA_ENVS_PATH`[^\n]+`MAMBA_NO_RC=true`/);
+  assert.match(contents, /`XDG_CONFIG_HOME`[^\n]+`XDG_DATA_HOME`[^\n]+`XDG_CACHE_HOME`[^\n]+`PYTHONUSERBASE`/);
+  assert.match(contents, /`node_modules`[^\n]+Prisma client[^\n]+`run dev`/i);
+  assert.match(contents, /automatically install `micromamba` into the isolated directory during preparation/i);
+  assert.match(contents, /scripts\/fetch-micromamba\.mjs/);
+  assert.match(contents, /automatically install an isolated Python environment inside `\.dev-isolate\/<purpose-name>\/` during preparation/i);
+  assert.match(contents, /never add auto-install, download, or repair logic to `start\.sh`/i);
+});
+
 test("roxis-way requires Conventional Commits for every Git commit", async () => {
   const contents = await readFile(path.join(skillsRoot, "roxis-way", "SKILL.md"), "utf8");
   const hardRules = contents.match(/## Hard Rules\n([\s\S]*?)(?=\n## )/)?.[1] ?? "";
