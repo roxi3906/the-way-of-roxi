@@ -240,6 +240,16 @@ test("os-isolate-dev keeps platform launchers in the same branch-scoped environm
   assert.doesNotMatch(contents, /\.dev-isolate\/<task-name>/);
 });
 
+test("os-isolate-dev enforces open-science-only auto-triggers and first-turn post-landing handoff", async () => {
+  const contents = await readFile(path.join(skillsRoot, "os-isolate-dev", "SKILL.md"), "utf8");
+
+  assert.match(contents, /nonmatching project[^\n]+`隔离环境`[^\n]+`隔离配置`[^\n]+`隔离启动`/i);
+  assert.match(contents, /Explicit isolation requests[^\n]+`隔离环境`[^\n]+`隔离配置`[^\n]+`隔离启动`/i);
+  assert.match(contents, /Post-implementation landing[^\n]+proactively organize[^\n]+`\.dev-isolate\/<purpose-name>\/`/i);
+  assert.match(contents, /only in the first response immediately after development lands/i);
+  assert.match(contents, /Do not repeat it on subsequent follow-up turns/i);
+});
+
 test("roxis-way requires Conventional Commits for every Git commit", async () => {
   const contents = await readFile(path.join(skillsRoot, "roxis-way", "SKILL.md"), "utf8");
   const hardRules = contents.match(/## Hard Rules\n([\s\S]*?)(?=\n## )/)?.[1] ?? "";
