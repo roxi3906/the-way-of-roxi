@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile, rename, unlink, realpath } from "node:fs/promises";
 import path from "node:path";
@@ -96,13 +96,37 @@ export const waitForApprovalDecision = async ({ statePath, timeoutMs = 600000 })
     throw new Error("Invalid wait timeout");
   }
   const state = await readState(statePath);
-  const response = await fetch(`${state.url}wait?timeoutMs=${Math.floor(timeoutMs)}`, {
-    method: "GET",
-    headers: { authorization: `Bearer ${state.token}` },
-    signal: AbortSignal.timeout(Math.floor(timeoutMs) + 5000),
+  const waitUrl = new URL(`wait?timeoutMs=${Math.floor(timeoutMs)}`, state.url);
+
+  // Use node:http directly instead of fetch() so waits longer than 5 minutes do not hit undici's default headersTimeout.
+  const { statusCode, body } = await new Promise((resolve, reject) => {
+    const req = httpRequest(
+      waitUrl,
+      {
+        method: "GET",
+        headers: { authorization: `Bearer ${state.token}` },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => resolve({ statusCode: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") }));
+        res.on("error", reject);
+      },
+    );
+    const guardTimer = setTimeout(() => {
+      req.destroy(new Error("Approval wait request timed out"));
+    }, Math.floor(timeoutMs) + 10000);
+    req.setTimeout(0);
+    req.on("close", () => clearTimeout(guardTimer));
+    req.on("error", (err) => {
+      clearTimeout(guardTimer);
+      reject(err);
+    });
+    req.end();
   });
-  if (!response.ok) throw new Error(`Approval wait failed: HTTP ${response.status}`);
-  const result = await response.json();
+
+  if (statusCode < 200 || statusCode >= 300) throw new Error(`Approval wait failed: HTTP ${statusCode}`);
+  const result = JSON.parse(body);
   if (result.service !== SERVICE_NAME || result.instance !== state.instance) {
     throw new Error("Approval service identity mismatch");
   }
@@ -404,6 +428,9 @@ export const startApprovalService = async ({
     }
     response.writeHead(404).end();
   });
+
+  // Allow /wait long-poll connections beyond Node's 5-minute default requestTimeout; per-waiter timers enforce bounds.
+  server.requestTimeout = 0;
 
   const close = () => {
     if (closePromise) return closePromise;
