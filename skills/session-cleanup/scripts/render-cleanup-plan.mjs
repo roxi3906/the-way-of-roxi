@@ -11,12 +11,20 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const assetsDir = path.resolve(scriptDir, "..", "assets");
 const bundledCss = readFileSync(path.join(assetsDir, "cleanup-approval.css"), "utf8");
 const bundledJs = readFileSync(path.join(assetsDir, "cleanup-approval.js"), "utf8");
+const liveJs = readFileSync(path.join(assetsDir, "live-approval.js"), "utf8");
+const bundledJsHash = createHash("sha256").update(bundledJs).digest("base64");
+const liveJsHash = createHash("sha256").update(liveJs).digest("base64");
 
-// Strip EventSource block from offline snapshots so saved HTML has zero network references.
-const offlineJs = bundledJs.replace(
-  /\n\s*const connectLiveUpdates = \(\) => \{[\s\S]*?\n\s*\};\n\n\s*bindRowEvents\(\);\n\s*bindToolbarEvents\(\);\n\s*syncState\(\);\n\s*connectLiveUpdates\(\);/,
-  "\n\n  bindRowEvents();\n  bindToolbarEvents();\n  syncState();",
-);
+export const writeAtomic = async (targetPath, content) => {
+  const tempPath = `${targetPath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(tempPath, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
+    await rename(tempPath, targetPath);
+  } catch (error) {
+    await unlink(tempPath).catch(() => {});
+    throw error;
+  }
+};
 
 export const copy = {
   zh: {
@@ -47,7 +55,6 @@ export const copy = {
     confirmHint: "再次点击确认改为「{action}」",
     movedToast: "已移出原分组并移至「{group}」",
     jumpToMoved: "定位查看",
-    actionUnavailable: "此资源类型不支持该清理方式",
     defaultPrefix: "默认：",
     modifiedTag: "已调整",
     blockedTag: "BLOCKED",
@@ -150,7 +157,6 @@ export const copy = {
     confirmHint: "Click again to switch to \"{action}\"",
     movedToast: "Moved out of current group to \"{group}\"",
     jumpToMoved: "Locate",
-    actionUnavailable: "Not available for this resource type",
     defaultPrefix: "Default: ",
     modifiedTag: "Adjusted",
     blockedTag: "BLOCKED",
@@ -419,17 +425,31 @@ export const validateDecisionSubmission = (plan, submission, expectedPlanHash) =
   };
 };
 
-const resolveLabels = (language, overrides) => {
-  const base = copy[language] || copy.zh;
-  if (!overrides || typeof overrides !== "object") return base;
-  return {
-    ...base,
-    ...overrides,
-    actions: { ...base.actions, ...(overrides.actions || {}) },
-    actionGroups: { ...base.actionGroups, ...(overrides.actionGroups || {}) },
-    risks: { ...base.risks, ...(overrides.risks || {}) },
-  };
-};
+const buildClientI18n = (labels) => ({
+  approveBtn: labels.approveBtn,
+  reviseBtn: labels.reviseBtn,
+  submitting: labels.submitting,
+  cleanSummary: labels.cleanSummary,
+  dirtySummary: labels.dirtySummary,
+  addNote: labels.addNote,
+  editNote: labels.editNote,
+  copied: labels.copied,
+  expandAll: labels.expandAll,
+  collapseAll: labels.collapseAll,
+  itemsUnit: labels.itemsUnit,
+  confirmHint: labels.confirmHint,
+  movedToast: labels.movedToast,
+  sentApprove: labels.sentApprove,
+  sentRevise: labels.sentRevise,
+  savedOfflineTitle: labels.savedOfflineTitle,
+  submitFailed: labels.submitFailed,
+  stalePlan: labels.stalePlan,
+  offlineMode: labels.offlineMode,
+  liveConnected: labels.liveConnected,
+  liveDisconnected: labels.liveDisconnected,
+  liveError: labels.liveError,
+  actions: labels.actions,
+});
 
 const ACTION_ICONS = {
   archive: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"></rect><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path></svg>`,
@@ -551,18 +571,17 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
 
 export const renderCleanupApprovalHtml = (plan, options = {}) => {
   validateCleanupPlan(plan);
-  const { live = false, planHash = computePlanHash(plan), labels: labelOverrides } = options;
-  const labels = resolveLabels(plan.language, labelOverrides);
-  const scriptSource = live ? bundledJs : offlineJs;
-  const scriptHash = createHash("sha256").update(scriptSource).digest("base64");
+  const { live = false, planHash = computePlanHash(plan) } = options;
+  const labels = copy[plan.language];
   const csp = live
-    ? `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; connect-src 'self'; base-uri 'none'; form-action 'none'`
-    : `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
+    ? `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${bundledJsHash}' 'sha256-${liveJsHash}'; connect-src 'self'; base-uri 'none'; form-action 'none'`
+    : `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${bundledJsHash}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
 
+  // Count by display group so manual_sessions entries are not double-counted under keep.
   const counts = { archive: 0, archive_session: 0, delete: 0, keep: 0, transition: 0, manual_sessions: 0, blocked: 0 };
   for (const item of plan.items) {
-    counts[item.defaultAction] = (counts[item.defaultAction] || 0) + 1;
-    if (item.sessionArchiveUnsupported) counts.manual_sessions += 1;
+    const groupId = resolveItemGroup(item);
+    counts[groupId] = (counts[groupId] || 0) + 1;
     if (item.blocked) counts.blocked += 1;
   }
 
@@ -636,7 +655,7 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     : "";
 
   const manualSessionsStat = counts.manual_sessions > 0
-    ? `<span class="stat-pill"><span class="stat-dot is-manual-sessions"></span>${escapeHtml(labels.statManualSessions)} <strong>${counts.manual_sessions}</strong></span>`
+    ? `<span class="stat-pill"><span class="stat-dot is-manual-sessions"></span>${escapeHtml(labels.statManualSessions)} <strong data-stat-count="manual_sessions">${counts.manual_sessions}</strong></span>`
     : "";
 
   const blockedStat = counts.blocked > 0
@@ -645,41 +664,16 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
 
   const liveBadgeText = live ? labels.liveConnected : labels.offlineSnapshot;
   const offlineFooter = live ? "" : `<p class="offline-footer">${escapeHtml(labels.offlineNotice)}</p>`;
+  const i18nJson = JSON.stringify(buildClientI18n(labels)).replace(/</g, "\\u003c");
+  const scriptsHtml = live
+    ? `<script>${bundledJs}</script>\n  <script>${liveJs}</script>`
+    : `<script>${bundledJs}</script>`;
 
   const dataAttrs = [
     `data-cleanup-app="true"`,
     `data-live="${live ? "true" : "false"}"`,
     `data-plan-hash="${escapeHtml(planHash)}"`,
     `data-revision="${plan.revision}"`,
-    `data-copy-approve-btn="${escapeHtml(labels.approveBtn)}"`,
-    `data-copy-revise-btn="${escapeHtml(labels.reviseBtn)}"`,
-    `data-copy-submitting="${escapeHtml(labels.submitting)}"`,
-    `data-copy-clean-summary="${escapeHtml(labels.cleanSummary)}"`,
-    `data-copy-dirty-summary="${escapeHtml(labels.dirtySummary)}"`,
-    `data-copy-add-note="${escapeHtml(labels.addNote)}"`,
-    `data-copy-edit-note="${escapeHtml(labels.editNote)}"`,
-    `data-copy-copied="${escapeHtml(labels.copied)}"`,
-    `data-copy-copy="${escapeHtml(labels.copy)}"`,
-    `data-copy-expand-all="${escapeHtml(labels.expandAll)}"`,
-    `data-copy-collapse-all="${escapeHtml(labels.collapseAll)}"`,
-    `data-copy-items-unit="${escapeHtml(labels.itemsUnit)}"`,
-    `data-copy-confirm-hint="${escapeHtml(labels.confirmHint)}"`,
-    `data-copy-moved-toast="${escapeHtml(labels.movedToast)}"`,
-    `data-copy-jump-to-moved="${escapeHtml(labels.jumpToMoved)}"`,
-    `data-copy-action-archive="${escapeHtml(labels.actions.archive)}"`,
-    `data-copy-action-archive-session="${escapeHtml(labels.actions.archive_session)}"`,
-    `data-copy-action-delete="${escapeHtml(labels.actions.delete)}"`,
-    `data-copy-action-keep="${escapeHtml(labels.actions.keep)}"`,
-    `data-copy-action-transition="${escapeHtml(labels.actions.transition)}"`,
-    `data-copy-sent-approve="${escapeHtml(labels.sentApprove)}"`,
-    `data-copy-sent-revise="${escapeHtml(labels.sentRevise)}"`,
-    `data-copy-saved-offline-title="${escapeHtml(labels.savedOfflineTitle)}"`,
-    `data-copy-submit-failed="${escapeHtml(labels.submitFailed)}"`,
-    `data-copy-stale-plan="${escapeHtml(labels.stalePlan)}"`,
-    `data-copy-offline-mode="${escapeHtml(labels.offlineMode)}"`,
-    `data-copy-live-connected="${escapeHtml(labels.liveConnected)}"`,
-    `data-copy-live-disconnected="${escapeHtml(labels.liveDisconnected)}"`,
-    `data-copy-live-error="${escapeHtml(labels.liveError)}"`,
   ].join(" ");
 
   return `<!DOCTYPE html>
@@ -739,10 +733,6 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
       <div class="feedback-head">
         <span id="feedback-title" class="feedback-title"></span>
       </div>
-      <div id="feedback-receipt-wrap" class="feedback-receipt" hidden>
-        <code id="feedback-receipt-code"></code>
-        <button type="button" id="copy-receipt-btn" class="ghost-btn">${escapeHtml(labels.copyReceipt)}</button>
-      </div>
     </section>
 
     <div class="action-groups">
@@ -784,7 +774,8 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
       </div>
     </div>
   </main>
-  <script>${scriptSource}</script>
+  <script id="cleanup-i18n" type="application/json">${i18nJson}</script>
+  ${scriptsHtml}
 </body>
 </html>`;
 };
@@ -804,14 +795,7 @@ export const renderCleanupPlanFile = async ({ planPath, outputPath }) => {
   const plan = JSON.parse(await readFile(resolvedPlan, "utf8"));
   const planHash = computePlanHash(plan);
   const html = renderCleanupApprovalHtml(plan, { live: false, planHash });
-  const tempPath = `${resolvedOutput}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(tempPath, html, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    await rename(tempPath, resolvedOutput);
-  } catch (error) {
-    await unlink(tempPath).catch(() => {});
-    throw error;
-  }
+  await writeAtomic(resolvedOutput, html);
   const verified = await readFile(resolvedOutput, "utf8");
   if (!verified.includes(planHash)) throw new Error("Rendered cleanup HTML read-back verification failed");
 

@@ -198,7 +198,6 @@ a.pr-pill:hover {
 
 a.pr-pill:focus-visible,
 button:focus-visible,
-select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
   outline: 2px solid var(--marrs);
@@ -375,24 +374,6 @@ summary:focus-visible {
 .feedback-title {
   font-weight: 650;
   font-size: 14px;
-}
-
-.feedback-receipt {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid var(--line);
-}
-
-.feedback-receipt code {
-  flex: 1 1 280px;
-  color: var(--ink);
-  font-size: 12px;
-  overflow-wrap: anywhere;
 }
 
 /* Cleanup-action groups with distinct tinted content areas and sticky headers */
@@ -659,116 +640,77 @@ summary:focus-visible {
   cursor: not-allowed;
 }
 
-.action-icon-btn[data-action="archive"].is-active {
-  background: var(--marrs);
-  border-color: var(--marrs);
-  color: #ffffff;
+/* Unified per-action semantic color tokens shared by active, armed, and confirm-hint states */
+.action-icon-btn[data-action="archive"],
+.action-confirm-hint[data-target-action="archive"] {
+  --act: var(--marrs);
+  --act-deep: var(--marrs-deep);
+  --act-wash: var(--marrs-wash);
+  --act-line: #a8d8d0;
+  --act-ring: rgba(0, 140, 140, 0.2);
 }
 
-.action-icon-btn[data-action="archive_session"].is-active {
-  background: var(--session-tool);
-  border-color: var(--session-tool);
-  color: #ffffff;
+.action-icon-btn[data-action="archive_session"],
+.action-confirm-hint[data-target-action="archive_session"] {
+  --act: var(--session-tool);
+  --act-deep: var(--session-tool-deep);
+  --act-wash: var(--session-tool-wash);
+  --act-line: #bcc8e6;
+  --act-ring: rgba(74, 93, 150, 0.22);
 }
 
-.action-icon-btn[data-action="delete"].is-active {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: #ffffff;
+.action-icon-btn[data-action="delete"],
+.action-confirm-hint[data-target-action="delete"] {
+  --act: var(--danger);
+  --act-deep: var(--danger);
+  --act-wash: var(--danger-wash);
+  --act-line: var(--danger-line);
+  --act-ring: rgba(168, 59, 53, 0.2);
 }
 
-.action-icon-btn[data-action="keep"].is-active {
-  background: var(--keep);
-  border-color: var(--keep);
-  color: #ffffff;
+.action-icon-btn[data-action="keep"],
+.action-confirm-hint[data-target-action="keep"] {
+  --act: var(--keep);
+  --act-deep: var(--ink);
+  --act-wash: #ffffff;
+  --act-line: var(--line-strong);
+  --act-ring: rgba(74, 89, 87, 0.18);
 }
 
-.action-icon-btn[data-action="transition"].is-active {
-  background: var(--transition);
-  border-color: var(--transition);
+.action-icon-btn[data-action="transition"],
+.action-confirm-hint[data-target-action="transition"] {
+  --act: var(--transition);
+  --act-deep: var(--transition-deep);
+  --act-wash: var(--group-transition-head);
+  --act-line: #b5d7e6;
+  --act-ring: rgba(28, 117, 148, 0.2);
+}
+
+.action-icon-btn.is-active {
+  background: var(--act);
+  border-color: var(--act);
   color: #ffffff;
 }
 
 /* First-click armed state awaiting second confirmation click */
 .action-icon-btn.is-armed {
   transform: scale(1.04);
-}
-
-.action-icon-btn[data-action="archive"].is-armed {
-  background: var(--marrs-wash);
-  border-color: var(--marrs);
-  color: var(--marrs-deep);
-  box-shadow: 0 0 0 3px rgba(0, 140, 140, 0.2);
-}
-
-.action-icon-btn[data-action="archive_session"].is-armed {
-  background: var(--session-tool-wash);
-  border-color: var(--session-tool);
-  color: var(--session-tool-deep);
-  box-shadow: 0 0 0 3px rgba(74, 93, 150, 0.22);
-}
-
-.action-icon-btn[data-action="delete"].is-armed {
-  background: var(--danger-wash);
-  border-color: var(--danger);
-  color: var(--danger);
-  box-shadow: 0 0 0 3px rgba(168, 59, 53, 0.2);
-}
-
-.action-icon-btn[data-action="keep"].is-armed {
-  background: var(--keep-wash);
-  border-color: var(--keep);
-  color: var(--ink);
-  box-shadow: 0 0 0 3px rgba(74, 89, 87, 0.18);
-}
-
-.action-icon-btn[data-action="transition"].is-armed {
-  background: var(--group-transition-head);
-  border-color: var(--transition);
-  color: var(--transition-deep);
-  box-shadow: 0 0 0 3px rgba(28, 117, 148, 0.2);
+  background: var(--act-wash);
+  border-color: var(--act);
+  color: var(--act-deep);
+  box-shadow: 0 0 0 3px var(--act-ring);
 }
 
 .action-confirm-hint {
   width: 100%;
   padding: 5px 8px;
   border-radius: 6px;
-  border: 1px solid var(--amber-line);
-  background: var(--amber-wash);
-  color: var(--amber);
+  border: 1px solid var(--act-line, var(--amber-line));
+  background: var(--act-wash, var(--amber-wash));
+  color: var(--act-deep, var(--amber));
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
-}
-
-.action-confirm-hint[data-target-action="archive"] {
-  border-color: #a8d8d0;
-  background: var(--marrs-wash);
-  color: var(--marrs-deep);
-}
-
-.action-confirm-hint[data-target-action="archive_session"] {
-  border-color: #bcc8e6;
-  background: var(--session-tool-wash);
-  color: var(--session-tool-deep);
-}
-
-.action-confirm-hint[data-target-action="delete"] {
-  border-color: var(--danger-line);
-  background: var(--danger-wash);
-  color: var(--danger);
-}
-
-.action-confirm-hint[data-target-action="keep"] {
-  border-color: var(--line-strong);
-  background: #ffffff;
-  color: var(--keep);
-}
-
-.action-confirm-hint[data-target-action="transition"] {
-  border-color: #b5d7e6;
-  background: var(--group-transition-head);
-  color: var(--transition-deep);
 }
 
 .action-confirm-hint[hidden] {

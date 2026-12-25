@@ -1,48 +1,16 @@
 (() => {
   const root = document.querySelector("[data-cleanup-app]");
-  if (!root) return;
+  const i18nEl = document.getElementById("cleanup-i18n");
+  if (!root || !i18nEl) return;
 
   const isLive = root.dataset.live === "true";
   const planHash = root.dataset.planHash || "";
   const revision = Number(root.dataset.revision || "1");
-
-  const copy = {
-    approveBtn: root.dataset.copyApproveBtn || "批准并执行清理",
-    reviseBtn: root.dataset.copyReviseBtn || "调整方案",
-    submitting: root.dataset.copySubmitting || "正在提交...",
-    cleanSummary: root.dataset.copyCleanSummary || "方案未修改，确认后将按精确命令执行",
-    dirtySummary: root.dataset.copyDirtySummary || "已修改 {actions} 项方案 · {comments} 条意见",
-    addNote: root.dataset.copyAddNote || "添加意见",
-    editNote: root.dataset.copyEditNote || "编辑意见",
-    copied: root.dataset.copyCopied || "已复制",
-    copy: root.dataset.copyCopy || "复制",
-    expandAll: root.dataset.copyExpandAll || "展开全部命令",
-    collapseAll: root.dataset.copyCollapseAll || "收起全部命令",
-    itemsUnit: root.dataset.copyItemsUnit || "项",
-    confirmHint: root.dataset.copyConfirmHint || "再次点击确认改为「{action}」",
-    movedToast: root.dataset.copyMovedToast || "已移出原分组并移至「{group}」",
-    jumpToMoved: root.dataset.copyJumpToMoved || "定位查看",
-    sentApprove: root.dataset.copySentApprove || "已批准，Agent 正在二次复核并执行清理。",
-    sentRevise: root.dataset.copySentRevise || "调整意见已发送给 Agent，正在重新整理方案，页面将在修订完成后自动刷新。",
-    savedOfflineTitle: root.dataset.copySavedOfflineTitle || "审批意见已保存至本地文件，请将以下回执发给 Agent 继续处理：",
-    submitFailed: root.dataset.copySubmitFailed || "提交失败：",
-    stalePlan: root.dataset.copyStalePlan || "方案已更新，正在刷新至最新版本...",
-    offlineMode: root.dataset.copyOfflineMode || "当前为离线只读快照，请通过本地审批服务链接提交审批。",
-    liveConnected: root.dataset.copyLiveConnected || "实时同步已连接",
-    liveDisconnected: root.dataset.copyLiveDisconnected || "连接已断开，正在重连",
-    liveError: root.dataset.copyLiveError || "刷新异常，当前显示上一有效版本",
-    actionLabels: {
-      archive: root.dataset.copyActionArchive || "归档至私有目录",
-      archive_session: root.dataset.copyActionArchiveSession || "通过工具归档会话",
-      delete: root.dataset.copyActionDelete || "直接删除",
-      keep: root.dataset.copyActionKeep || "保留现状",
-      transition: root.dataset.copyActionTransition || "流转至终态",
-    },
-  };
+  const copy = JSON.parse(i18nEl.textContent);
 
   const rows = Array.from(root.querySelectorAll(".cleanup-item"));
   const sections = Array.from(root.querySelectorAll(".action-group"));
-  const sectionByAction = new Map(sections.map((section) => [section.dataset.actionGroup, section]));
+  const sectionByGroup = new Map(sections.map((section) => [section.dataset.actionGroup, section]));
   const globalInput = document.getElementById("global-comment-input");
   const primaryBtn = document.getElementById("primary-decision-btn");
   const primaryLabel = document.getElementById("primary-decision-label");
@@ -60,10 +28,6 @@
   const emptyFilterNote = document.getElementById("empty-filter-note");
   const feedbackBanner = document.getElementById("feedback-banner");
   const feedbackTitle = document.getElementById("feedback-title");
-  const feedbackReceiptWrap = document.getElementById("feedback-receipt-wrap");
-  const feedbackReceiptCode = document.getElementById("feedback-receipt-code");
-  const copyReceiptBtn = document.getElementById("copy-receipt-btn");
-  const liveIndicator = document.getElementById("live-indicator");
   const moveToast = document.getElementById("move-toast");
   const moveToastText = document.getElementById("move-toast-text");
   const moveToastJump = document.getElementById("move-toast-jump");
@@ -77,6 +41,11 @@
 
   const formatText = (template, vars) =>
     template.replace(/\{(\w+)\}/g, (_, key) => String(vars[key] ?? ""));
+
+  const resolveDisplayGroup = (row, selectedAction) =>
+    selectedAction === row.dataset.defaultAction && row.dataset.defaultGroup
+      ? row.dataset.defaultGroup
+      : selectedAction;
 
   // Track sticky group headings so each header gains a bottom shadow strictly while pinned.
   const bindStickyHeadings = () => {
@@ -141,7 +110,7 @@
     const hint = row.querySelector(".action-confirm-hint");
     if (hint) {
       hint.textContent = formatText(copy.confirmHint, {
-        action: copy.actionLabels[targetAction] || targetAction,
+        action: copy.actions[targetAction] || targetAction,
       });
       hint.dataset.targetAction = targetAction;
       hint.hidden = false;
@@ -155,10 +124,10 @@
     refreshSticky();
   };
 
-  const showMoveToast = (row, targetAction) => {
+  const showMoveToast = (row, targetGroupId) => {
     if (!moveToast || !moveToastText) return;
-    const targetSection = sectionByAction.get(targetAction);
-    const groupTitle = targetSection?.querySelector("h2")?.textContent || copy.actionLabels[targetAction] || targetAction;
+    const targetSection = sectionByGroup.get(targetGroupId);
+    const groupTitle = targetSection?.querySelector("h2")?.textContent || copy.actions[targetGroupId] || targetGroupId;
     moveToastText.textContent = formatText(copy.movedToast, { group: groupTitle });
     lastMovedRow = row;
     moveToast.hidden = false;
@@ -178,6 +147,7 @@
       id: row.dataset.itemId || "",
       defaultAction,
       selectedAction,
+      displayGroup: resolveDisplayGroup(row, selectedAction),
       actionChanged,
       comment,
       modified: actionChanged || comment.length > 0,
@@ -185,12 +155,12 @@
   };
 
   const updateCounts = (states) => {
-    const counts = { archive: 0, archive_session: 0, delete: 0, keep: 0, transition: 0 };
+    const counts = { archive: 0, archive_session: 0, delete: 0, keep: 0, transition: 0, manual_sessions: 0 };
     for (const state of states) {
-      if (Object.hasOwn(counts, state.selectedAction)) counts[state.selectedAction] += 1;
+      if (Object.hasOwn(counts, state.displayGroup)) counts[state.displayGroup] += 1;
     }
-    for (const [action, value] of Object.entries(counts)) {
-      const target = root.querySelector(`[data-stat-count="${action}"]`);
+    for (const [groupId, value] of Object.entries(counts)) {
+      const target = root.querySelector(`[data-stat-count="${groupId}"]`);
       if (target) target.textContent = String(value);
     }
   };
@@ -201,8 +171,7 @@
 
     for (const section of sections) {
       let sectionVisible = 0;
-      const sectionRows = section.querySelectorAll(".cleanup-item");
-      for (const row of sectionRows) {
+      for (const row of section.querySelectorAll(".cleanup-item")) {
         const show = !onlyModified || row.classList.contains("is-modified");
         row.hidden = !show;
         if (show) {
@@ -247,7 +216,7 @@
       }
 
       const caption = row.querySelector(".action-active-caption");
-      if (caption) caption.textContent = copy.actionLabels[state.selectedAction] || state.selectedAction;
+      if (caption) caption.textContent = copy.actions[state.selectedAction] || state.selectedAction;
 
       const modifiedPill = row.querySelector(".pill-modified");
       if (modifiedPill) modifiedPill.hidden = !state.actionChanged;
@@ -294,12 +263,8 @@
     clearArmed();
     row.dataset.currentAction = targetAction;
 
-    const targetGroupId =
-      targetAction === row.dataset.defaultAction && row.dataset.defaultGroup
-        ? row.dataset.defaultGroup
-        : targetAction;
-    const targetSection = sectionByAction.get(targetGroupId);
-    const targetList = targetSection?.querySelector(".item-list");
+    const targetGroupId = resolveDisplayGroup(row, targetAction);
+    const targetList = sectionByGroup.get(targetGroupId)?.querySelector(".item-list");
     if (targetList && row.parentElement !== targetList) {
       targetList.appendChild(row);
       row.classList.remove("is-just-moved");
@@ -310,50 +275,51 @@
     syncState();
   };
 
-  // When the agent waiter has timed out, replace the bottom approve button in place with the copyable receipt bar.
+  // Replace the bottom approve button in place with the copyable receipt bar when no waiter is connected.
   const replaceDecisionBarWithReceipt = (title, receipt) => {
-    if (!decisionBar || !decisionBarDefault || !decisionBarReceipt) {
-      showFeedback({ tone: "warn", title, receipt });
-      return;
-    }
     decisionBarDefault.hidden = true;
     decisionBarReceipt.hidden = false;
     decisionBar.classList.add("is-timeout-receipt");
-    if (barReceiptTitle) barReceiptTitle.textContent = title;
-    if (barReceiptCode) barReceiptCode.textContent = receipt;
+    barReceiptTitle.textContent = title;
+    barReceiptCode.textContent = receipt;
     if (feedbackBanner) feedbackBanner.hidden = true;
   };
 
-  const showFeedback = ({ tone = "info", title, receipt = "" }) => {
+  const showFeedback = ({ tone = "info", title }) => {
     if (!feedbackBanner || !feedbackTitle) return;
     feedbackBanner.hidden = false;
     feedbackBanner.classList.toggle("is-warn", tone === "warn");
     feedbackBanner.classList.toggle("is-error", tone === "error");
     feedbackTitle.textContent = title;
-    if (feedbackReceiptWrap && feedbackReceiptCode) {
-      feedbackReceiptWrap.hidden = !receipt;
-      feedbackReceiptCode.textContent = receipt;
-    }
-    feedbackBanner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    feedbackBanner.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
 
   const copyText = async (text, button) => {
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(text);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {}
+    if (!ok) {
+      try {
+        const target = document.createElement("textarea");
+        target.value = text;
+        target.style.position = "fixed";
+        target.style.opacity = "0";
+        document.body.appendChild(target);
+        target.select();
+        ok = Boolean(document.execCommand?.("copy"));
+        document.body.removeChild(target);
+      } catch {}
+    }
+    if (ok) {
       const prev = button.textContent;
       button.textContent = copy.copied;
       setTimeout(() => {
         button.textContent = prev;
       }, 1500);
-    } catch {
-      const target = document.createElement("textarea");
-      target.value = text;
-      target.style.position = "fixed";
-      target.style.opacity = "0";
-      document.body.appendChild(target);
-      target.select();
-      document.execCommand("copy");
-      document.body.removeChild(target);
     }
   };
 
@@ -363,13 +329,7 @@
     if (primaryBtn) primaryBtn.disabled = locked;
     if (resetBtn) resetBtn.hidden = locked || !syncState().isDirty;
     for (const control of root.querySelectorAll(".action-icon-btn, .item-note-input, #global-comment-input")) {
-      if (locked) {
-        if (!control.disabled) control.dataset.wasEnabled = "true";
-        control.disabled = true;
-      } else if (control.dataset.wasEnabled === "true") {
-        control.disabled = false;
-        delete control.dataset.wasEnabled;
-      }
+      control.disabled = locked;
     }
   };
 
@@ -402,7 +362,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result = await response.json().catch(() => ({}));
+      const result = await response.json();
       if (response.status === 409) {
         showFeedback({ tone: "warn", title: copy.stalePlan });
         setTimeout(() => location.reload(), 600);
@@ -474,7 +434,7 @@
     }
 
     document.addEventListener("click", (event) => {
-      if (armed && !event.target.closest?.(".action-btn-group")) clearArmed();
+      if (armed && !event.target?.closest?.(".action-btn-group")) clearArmed();
     });
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") clearArmed();
@@ -493,7 +453,7 @@
         const defaultAction = row.dataset.defaultAction || "keep";
         const defaultGroup = row.dataset.defaultGroup || defaultAction;
         row.dataset.currentAction = defaultAction;
-        const targetList = sectionByAction.get(defaultGroup)?.querySelector(".item-list");
+        const targetList = sectionByGroup.get(defaultGroup)?.querySelector(".item-list");
         if (targetList) targetList.appendChild(row);
         row.classList.remove("is-just-moved");
 
@@ -527,16 +487,11 @@
 
     moveToastJump?.addEventListener("click", () => {
       if (!lastMovedRow) return;
-      lastMovedRow.scrollIntoView({ behavior: "smooth", block: "center" });
+      lastMovedRow.scrollIntoView?.({ behavior: "smooth", block: "center" });
       lastMovedRow.classList.remove("is-just-moved");
       void lastMovedRow.offsetWidth;
       lastMovedRow.classList.add("is-just-moved");
       if (moveToast) moveToast.hidden = true;
-    });
-
-    copyReceiptBtn?.addEventListener("click", () => {
-      const text = feedbackReceiptCode?.textContent || "";
-      if (text) void copyText(text, copyReceiptBtn);
     });
 
     barCopyReceiptBtn?.addEventListener("click", () => {
@@ -549,32 +504,7 @@
     });
   };
 
-  const connectLiveUpdates = () => {
-    if (!isLive || typeof EventSource === "undefined") return;
-    const events = new EventSource("/events");
-    events.onmessage = (event) => {
-      try {
-        const update = JSON.parse(event.data);
-        if (liveIndicator) {
-          liveIndicator.textContent = update.error ? copy.liveError : copy.liveConnected;
-          liveIndicator.classList.toggle("is-warn", Boolean(update.error));
-          liveIndicator.classList.remove("is-offline");
-        }
-        if (update.planHash && update.planHash !== planHash) {
-          location.reload();
-        }
-      } catch {}
-    };
-    events.onerror = () => {
-      if (liveIndicator) {
-        liveIndicator.textContent = copy.liveDisconnected;
-        liveIndicator.classList.add("is-warn");
-      }
-    };
-  };
-
   bindRowEvents();
   bindToolbarEvents();
   syncState();
-  connectLiveUpdates();
 })();

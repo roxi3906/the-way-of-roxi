@@ -1,6 +1,6 @@
 import { createServer, request as httpRequest } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, writeFile, rename, unlink, realpath } from "node:fs/promises";
+import { readFile, writeFile, unlink, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -8,6 +8,7 @@ import {
   renderCleanupApprovalHtml,
   validateCleanupPlan,
   validateDecisionSubmission,
+  writeAtomic,
 } from "./render-cleanup-plan.mjs";
 
 const SERVICE_NAME = "session-cleanup-approval";
@@ -27,38 +28,35 @@ const readState = async (statePath) => {
   return state;
 };
 
-const writeAtomic = async (targetPath, content) => {
-  const tempPath = `${targetPath}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(tempPath, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    await rename(tempPath, targetPath);
-  } catch (error) {
-    await unlink(tempPath).catch(() => {});
-    throw error;
-  }
-};
-
 const readJsonBody = (request) =>
   new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
+    let settled = false;
     request.on("data", (chunk) => {
+      if (settled) return;
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
+        settled = true;
         reject(Object.assign(new Error("Payload too large"), { statusCode: 413 }));
-        request.destroy();
         return;
       }
       chunks.push(chunk);
     });
     request.on("end", () => {
+      if (settled) return;
+      settled = true;
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       } catch {
         reject(Object.assign(new Error("Invalid JSON body"), { statusCode: 400 }));
       }
     });
-    request.on("error", reject);
+    request.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
   });
 
 const buildReceiptCommand = (language, mode, decisionPath) =>
@@ -198,6 +196,7 @@ export const startApprovalService = async ({
   let heartbeat;
   let undeliveredDecision = null;
   let lastDecision = null;
+  let decisionQueue = Promise.resolve();
 
   const clients = new Set();
   const waiters = new Set();
@@ -279,6 +278,125 @@ export const startApprovalService = async ({
     error: errorMessage,
   });
 
+  const sendJson = (response, code, value) => {
+    response.writeHead(code, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(value));
+  };
+
+  // Bearer-authenticated control routes (/status, /wait, /stop) for agent automation.
+  const handleControlRoute = (request, response, parsedUrl) => {
+    const route = parsedUrl.pathname;
+    if (request.headers.authorization !== `Bearer ${token}` || request.headers.origin) {
+      sendJson(response, 403, { error: "Forbidden" });
+      return;
+    }
+    const expectedMethod = route === "/stop" ? "POST" : "GET";
+    if (request.method !== expectedMethod) {
+      sendJson(response, 405, { error: "Method not allowed" });
+      return;
+    }
+    if (route === "/status") {
+      sendJson(response, 200, statusPayload());
+      return;
+    }
+    if (route === "/stop") {
+      sendJson(response, 200, { service: SERVICE_NAME, instance, stopping: true });
+      void close();
+      return;
+    }
+    const timeoutMs = Number(parsedUrl.searchParams.get("timeoutMs") || "600000");
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 100 || timeoutMs > 3600000) {
+      sendJson(response, 400, { error: "Invalid timeoutMs" });
+      return;
+    }
+    if (undeliveredDecision && undeliveredDecision.planHash === current.planHash) {
+      const decision = undeliveredDecision;
+      undeliveredDecision = null;
+      sendJson(response, 200, { service: SERVICE_NAME, instance, status: "decided", decision, decisionPath });
+      return;
+    }
+    const waiter = {
+      resolve(decision) {
+        clearTimeout(waiter.timer);
+        waiters.delete(waiter);
+        if (response.writableEnded || response.destroyed) return false;
+        sendJson(response, 200, { service: SERVICE_NAME, instance, status: "decided", decision, decisionPath });
+        return true;
+      },
+      close() {
+        clearTimeout(waiter.timer);
+        waiters.delete(waiter);
+        if (!response.writableEnded && !response.destroyed) {
+          sendJson(response, 503, { service: SERVICE_NAME, instance, status: "stopped", decisionPath });
+        }
+      },
+      timer: setTimeout(() => {
+        waiters.delete(waiter);
+        if (!response.writableEnded && !response.destroyed) {
+          sendJson(response, 200, {
+            service: SERVICE_NAME,
+            instance,
+            status: "timeout",
+            revision: current.plan.revision,
+            planHash: current.planHash,
+            decisionPath,
+          });
+        }
+      }, Math.floor(timeoutMs)),
+    };
+    waiters.add(waiter);
+    request.on("close", () => {
+      clearTimeout(waiter.timer);
+      waiters.delete(waiter);
+    });
+  };
+
+  // Same-origin browser decision submission, serialized so concurrent posts cannot interleave writes.
+  const handleDecisionPost = async (request, response, boundPort) => {
+    if (request.method !== "POST") {
+      sendJson(response, 405, { error: "Method not allowed" });
+      return;
+    }
+    const allowedOrigins = [`http://127.0.0.1:${boundPort}`, `http://localhost:${boundPort}`];
+    if (request.headers.origin && !allowedOrigins.includes(request.headers.origin)) {
+      sendJson(response, 403, { error: "Cross-origin decision rejected" });
+      return;
+    }
+    try {
+      const body = await readJsonBody(request);
+      const outcome = await (decisionQueue = decisionQueue
+        .catch(() => {})
+        .then(async () => {
+          if (closing) throw Object.assign(new Error("Approval service is stopping"), { statusCode: 503 });
+          const decision = validateDecisionSubmission(current.plan, body, current.planHash);
+          await writeAtomic(decisionPath, JSON.stringify(decision, null, 2));
+          lastDecision = decision;
+
+          let delivered = 0;
+          for (const waiter of Array.from(waiters)) {
+            if (waiter.resolve(decision)) delivered += 1;
+          }
+          const agentListening = delivered > 0;
+          undeliveredDecision = agentListening ? null : decision;
+
+          broadcast();
+          return {
+            ok: true,
+            mode: decision.mode,
+            revision: decision.revision,
+            planHash: decision.planHash,
+            decisionPath,
+            agentListening,
+            receiptCommand: buildReceiptCommand(current.plan.language, decision.mode, decisionPath),
+          };
+        }));
+      sendJson(response, 200, outcome);
+    } catch (error) {
+      const code = Number.isInteger(error?.statusCode) ? error.statusCode : 400;
+      if (code === 413) response.setHeader("Connection", "close");
+      sendJson(response, code, { ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   const server = createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
@@ -293,120 +411,15 @@ export const startApprovalService = async ({
 
     const parsedUrl = new URL(request.url || "/", `http://${request.headers.host}`);
     const route = parsedUrl.pathname;
-    const sendJson = (code, value) => {
-      response.writeHead(code, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(value));
-    };
 
-    // Bearer-authenticated control routes for agent automation
     if (route === "/status" || route === "/stop" || route === "/wait") {
-      if (request.headers.authorization !== `Bearer ${token}` || request.headers.origin) {
-        sendJson(403, { error: "Forbidden" });
-        return;
-      }
-      const expectedMethod = route === "/stop" ? "POST" : "GET";
-      if (request.method !== expectedMethod) {
-        sendJson(405, { error: "Method not allowed" });
-        return;
-      }
-      if (route === "/status") {
-        sendJson(200, statusPayload());
-        return;
-      }
-      if (route === "/stop") {
-        sendJson(200, { service: SERVICE_NAME, instance, stopping: true });
-        void close();
-        return;
-      }
-      // /wait long-poll endpoint
-      const timeoutMs = Number(parsedUrl.searchParams.get("timeoutMs") || "600000");
-      if (!Number.isFinite(timeoutMs) || timeoutMs < 100 || timeoutMs > 3600000) {
-        sendJson(400, { error: "Invalid timeoutMs" });
-        return;
-      }
-      if (undeliveredDecision && undeliveredDecision.planHash === current.planHash) {
-        const decision = undeliveredDecision;
-        undeliveredDecision = null;
-        sendJson(200, { service: SERVICE_NAME, instance, status: "decided", decision, decisionPath });
-        return;
-      }
-      const waiter = {
-        resolve(decision) {
-          clearTimeout(waiter.timer);
-          waiters.delete(waiter);
-          sendJson(200, { service: SERVICE_NAME, instance, status: "decided", decision, decisionPath });
-        },
-        close() {
-          clearTimeout(waiter.timer);
-          waiters.delete(waiter);
-          if (!response.writableEnded) {
-            sendJson(503, { service: SERVICE_NAME, instance, status: "stopped", decisionPath });
-          }
-        },
-        timer: setTimeout(() => {
-          waiters.delete(waiter);
-          if (!response.writableEnded) {
-            sendJson(200, {
-              service: SERVICE_NAME,
-              instance,
-              status: "timeout",
-              revision: current.plan.revision,
-              planHash: current.planHash,
-              decisionPath,
-            });
-          }
-        }, Math.floor(timeoutMs)),
-      };
-      waiters.add(waiter);
-      request.on("close", () => {
-        clearTimeout(waiter.timer);
-        waiters.delete(waiter);
-      });
+      handleControlRoute(request, response, parsedUrl);
       return;
     }
-
-    // Browser submission endpoint (strictly same-origin)
     if (route === "/api/decision") {
-      if (request.method !== "POST") {
-        sendJson(405, { error: "Method not allowed" });
-        return;
-      }
-      const allowedOrigins = [`http://127.0.0.1:${boundPort}`, `http://localhost:${boundPort}`];
-      if (request.headers.origin && !allowedOrigins.includes(request.headers.origin)) {
-        sendJson(403, { error: "Cross-origin decision rejected" });
-        return;
-      }
-      try {
-        const body = await readJsonBody(request);
-        const decision = validateDecisionSubmission(current.plan, body, current.planHash);
-        await writeAtomic(decisionPath, JSON.stringify(decision, null, 2));
-        lastDecision = decision;
-
-        const activeWaiters = Array.from(waiters);
-        const agentListening = activeWaiters.length > 0;
-        if (agentListening) {
-          undeliveredDecision = null;
-          for (const waiter of activeWaiters) waiter.resolve(decision);
-        } else {
-          undeliveredDecision = decision;
-        }
-
-        broadcast();
-        sendJson(200, {
-          ok: true,
-          mode: decision.mode,
-          revision: decision.revision,
-          planHash: decision.planHash,
-          decisionPath,
-          agentListening,
-          receiptCommand: buildReceiptCommand(current.plan.language, decision.mode, decisionPath),
-        });
-      } catch (error) {
-        const code = Number.isInteger(error?.statusCode) ? error.statusCode : 400;
-        sendJson(code, { ok: false, error: error instanceof Error ? error.message : String(error) });
-      }
+      await handleDecisionPost(request, response, boundPort);
       return;
     }
-
     if (request.method !== "GET") {
       response.writeHead(405).end();
       return;
