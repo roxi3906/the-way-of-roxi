@@ -117,8 +117,17 @@ For each delivery, `auto-develop` synchronizes preparation, technical research, 
     │       └── openai.yaml
     ├── session-cleanup
     │   ├── SKILL.md
-    │   └── agents
-    │       └── openai.yaml
+    │   ├── agents
+    │   │   └── openai.yaml
+    │   ├── assets
+    │   │   ├── cleanup-approval.css
+    │   │   └── cleanup-approval.js
+    │   ├── references
+    │   │   ├── approval-web-service.md
+    │   │   └── classification-and-schema.md
+    │   └── scripts
+    │       ├── render-cleanup-plan.mjs
+    │       └── serve-cleanup-approval.mjs
     ├── tapd-sync
     │   ├── SKILL.md
     │   └── agents
@@ -241,15 +250,17 @@ npx skills add roxi3906/the-way-of-roxi --skill session-cleanup --agent codex cl
 
 `session-cleanup` owns the complete merged-delivery cleanup lifecycle:
 
-- Matches session-cleanup intent across English and Chinese, with explicit invocation available on every supported host
+- Matches session-cleanup intent across English and Chinese (including `会话清理`, `PR 合并后清理`, `收尾清理`, and approval revision follow-ups), with explicit invocation available on every supported host
 - Verifies the hosting platform's merged state, PR base and head identities, unchanged remote head, local ancestry, worktree cleanliness and occupancy, and delivery ownership before proposing mutations
+- Classifies detected items by resource type into a validated JSON plan (`plan.json`) using default rules: archive non-reproducible assets (creative drafts, architecture designs, thinking notes, implementation plans, decision ledgers, and session records) to `<main-repo>/.ai/session-archive/<delivery-id>/`; delete reproducible artifacts (test data, test reports, mock data, acceptance reports/data, screenshots, caches, and temp logs); keep merged product files, unknown/user-owned data, `[BLOCKED]` items, and remote delegations by default
+- Serves a zero-dependency Marrs Green approval web page (`serve-cleanup-approval.mjs`) where users review grouped items, adjust cleanup actions via dropdowns, and enter item-level or global feedback; any edit or comment switches the bottom CTA to **Adjust Plan** (`调整方案`) to send structured feedback back to the agent (via blocking `wait` with a copyable `decision.json` receipt fallback across agent frameworks) before final execution
 - Traces past and nested delegations to other machines. The plan and final summary list each session link and absolute path separately by machine for manual archive selection. Offline entries retain their last-known details. General cleanup approval leaves these items untouched.
 - Includes separate remote head-branch and local task-branch deletion entries whenever every safety check passes; never treats a merely closed PR as merged
 - Blocks core Git, worktree, and document cleanup as a unit when any core gate fails; an unavailable bound work item does not block independently safe local cleanup
 - Moves task-private documents and durable audit evidence into `.ai/session-archive/<delivery-id>/` under the main repository, verifying Git isolation and refusing overwrites
 - Deletes only verified task-owned reproducible development data; preserves product documentation, unknown files, non-reproducible data, and binding evidence
 - Marks every plan item with an action tag and `[LOW]`, `[MEDIUM]`, or `[HIGH]`, adding `[BLOCKED]` when a safety gate fails
-- Lists exact commands and recovery notes, waits for explicit approval of the concrete plan, revalidates state before mutation, and reads back every result
+- Lists exact commands and recovery notes, waits for explicit approval of the concrete plan (with full text-plan fallback when Node.js or browser preview is unavailable), revalidates state before mutation, and reads back every result
 - Includes confirmed `tapd-sync` parent and child work items without discovering new bindings or executing unapproved transitions
 
 ### `tapd-sync`
