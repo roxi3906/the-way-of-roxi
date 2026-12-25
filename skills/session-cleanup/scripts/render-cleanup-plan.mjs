@@ -762,16 +762,25 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
       <button type="button" id="move-toast-jump" class="move-toast-jump">${escapeHtml(labels.jumpToMoved)}</button>
     </div>
 
-    <div class="decision-bar">
+    <div id="decision-bar" class="decision-bar">
       <div class="decision-bar-inner">
-        <div class="decision-summary">
-          <span id="decision-summary-text">${escapeHtml(labels.cleanSummary)}</span>
-          <button type="button" id="reset-defaults-btn" class="reset-btn" hidden>${escapeHtml(labels.resetDefaults)}</button>
+        <div id="decision-bar-default" class="decision-bar-default">
+          <div class="decision-summary">
+            <span id="decision-summary-text">${escapeHtml(labels.cleanSummary)}</span>
+            <button type="button" id="reset-defaults-btn" class="reset-btn" hidden>${escapeHtml(labels.resetDefaults)}</button>
+          </div>
+          <button type="button" id="primary-decision-btn" class="primary-cta" data-mode="approve">
+            <span id="primary-decision-label">${escapeHtml(labels.approveBtn)}</span>
+            <span id="primary-decision-badge" class="cta-badge" hidden>0</span>
+          </button>
         </div>
-        <button type="button" id="primary-decision-btn" class="primary-cta" data-mode="approve">
-          <span id="primary-decision-label">${escapeHtml(labels.approveBtn)}</span>
-          <span id="primary-decision-badge" class="cta-badge" hidden>0</span>
-        </button>
+        <div id="decision-bar-receipt" class="decision-bar-receipt" role="status" aria-live="polite" hidden>
+          <div class="decision-receipt-copy">
+            <span id="bar-receipt-title" class="decision-receipt-title"></span>
+            <code id="bar-receipt-code" class="decision-receipt-code"></code>
+          </div>
+          <button type="button" id="bar-copy-receipt-btn" class="primary-cta decision-receipt-btn">${escapeHtml(labels.copyReceipt)}</button>
+        </div>
       </div>
     </div>
   </main>

@@ -47,6 +47,12 @@
   const primaryBtn = document.getElementById("primary-decision-btn");
   const primaryLabel = document.getElementById("primary-decision-label");
   const primaryBadge = document.getElementById("primary-decision-badge");
+  const decisionBar = document.getElementById("decision-bar");
+  const decisionBarDefault = document.getElementById("decision-bar-default");
+  const decisionBarReceipt = document.getElementById("decision-bar-receipt");
+  const barReceiptTitle = document.getElementById("bar-receipt-title");
+  const barReceiptCode = document.getElementById("bar-receipt-code");
+  const barCopyReceiptBtn = document.getElementById("bar-copy-receipt-btn");
   const summaryEl = document.getElementById("decision-summary-text");
   const resetBtn = document.getElementById("reset-defaults-btn");
   const filterModifiedBtn = document.getElementById("filter-modified-btn");
@@ -304,6 +310,20 @@
     syncState();
   };
 
+  // When the agent waiter has timed out, replace the bottom approve button in place with the copyable receipt bar.
+  const replaceDecisionBarWithReceipt = (title, receipt) => {
+    if (!decisionBar || !decisionBarDefault || !decisionBarReceipt) {
+      showFeedback({ tone: "warn", title, receipt });
+      return;
+    }
+    decisionBarDefault.hidden = true;
+    decisionBarReceipt.hidden = false;
+    decisionBar.classList.add("is-timeout-receipt");
+    if (barReceiptTitle) barReceiptTitle.textContent = title;
+    if (barReceiptCode) barReceiptCode.textContent = receipt;
+    if (feedbackBanner) feedbackBanner.hidden = true;
+  };
+
   const showFeedback = ({ tone = "info", title, receipt = "" }) => {
     if (!feedbackBanner || !feedbackTitle) return;
     feedbackBanner.hidden = false;
@@ -397,15 +417,11 @@
           tone: "info",
           title: result.mode === "revise" ? copy.sentRevise : copy.sentApprove,
         });
+        if (primaryLabel) {
+          primaryLabel.textContent = result.mode === "revise" ? copy.reviseBtn : copy.approveBtn;
+        }
       } else {
-        showFeedback({
-          tone: "warn",
-          title: copy.savedOfflineTitle,
-          receipt: result.receiptCommand || "",
-        });
-      }
-      if (primaryLabel) {
-        primaryLabel.textContent = result.mode === "revise" ? copy.reviseBtn : copy.approveBtn;
+        replaceDecisionBarWithReceipt(copy.savedOfflineTitle, result.receiptCommand || "");
       }
     } catch (error) {
       setFormLocked(false);
@@ -521,6 +537,11 @@
     copyReceiptBtn?.addEventListener("click", () => {
       const text = feedbackReceiptCode?.textContent || "";
       if (text) void copyText(text, copyReceiptBtn);
+    });
+
+    barCopyReceiptBtn?.addEventListener("click", () => {
+      const text = barReceiptCode?.textContent || "";
+      if (text) void copyText(text, barCopyReceiptBtn);
     });
 
     primaryBtn?.addEventListener("click", () => {

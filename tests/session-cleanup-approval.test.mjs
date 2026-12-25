@@ -210,6 +210,8 @@ test("renderer validates schema, escapes untrusted HTML, enforces Marrs Green th
   assert.match(htmlOffline, /bindStickyHeadings/);
   assert.match(htmlOffline, /armActionChange/);
   assert.match(htmlOffline, /commitActionChange/);
+  assert.match(htmlOffline, /id="decision-bar-receipt"/);
+  assert.match(htmlOffline, /replaceDecisionBarWithReceipt/);
   assert.doesNotMatch(htmlOffline, /<select\b/);
   assert.doesNotMatch(htmlOffline, /LOW · 低风险|MEDIUM · 中风险|HIGH · 高风险/);
 
