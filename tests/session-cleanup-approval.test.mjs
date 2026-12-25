@@ -149,27 +149,38 @@ test("renderer validates schema, escapes untrusted HTML, enforces Marrs Green th
   assert.match(htmlLive, /EventSource/);
   assert.match(htmlLive, /connect-src 'self'/);
 
-  // Action-based grouping, distinct group surfaces, sticky shadow headings, and left-side controls.
+  // Action-based grouping, distinct group surfaces, sticky shadow headings, 3-icon two-click button group, and tags below title.
   assert.match(htmlOffline, /data-action-group="archive"/);
   assert.match(htmlOffline, /data-action-group="delete"/);
+  assert.match(htmlOffline, /data-action-group="keep"/);
   assert.match(htmlOffline, /--group-archive-body:/);
   assert.match(htmlOffline, /--group-delete-body:/);
   assert.match(htmlOffline, /--group-transition-body:/);
   assert.match(htmlOffline, /--group-keep-body:/);
   assert.match(htmlOffline, /\.action-group-head\.is-stuck/);
   assert.match(htmlOffline, /bindStickyHeadings/);
+  assert.match(htmlOffline, /armActionChange/);
+  assert.match(htmlOffline, /commitActionChange/);
+  assert.doesNotMatch(htmlOffline, /<select\b/);
+
   const itemMainHtml = htmlOffline.match(/<div class="item-main">[\s\S]*?<\/div>\s*<\/li>/)?.[0] || "";
   assert.ok(
     itemMainHtml.indexOf('class="item-controls"') >= 0 &&
       itemMainHtml.indexOf('class="item-info"') > itemMainHtml.indexOf('class="item-controls"'),
-    "Action selector controls must be rendered on the left before item info",
+    "Action button group must be rendered on the left before item info",
+  );
+  assert.ok(
+    itemMainHtml.indexOf('class="item-title-row"') >= 0 &&
+      itemMainHtml.indexOf('class="item-tags-row"') > itemMainHtml.indexOf('class="item-title-row"'),
+    "Attributes and tags must be placed below the item title",
   );
 
-  // Branch item only exposes delete/keep options, not archive.
-  const branchBlock = htmlOffline.match(/data-item-id="remote-branch"[\s\S]*?<\/select>/)?.[0] || "";
-  assert.match(branchBlock, /value="delete"/);
-  assert.match(branchBlock, /value="keep"/);
-  assert.doesNotMatch(branchBlock, /value="archive"/);
+  // Branch item renders 3 icon buttons with archive disabled while delete and keep remain enabled.
+  const branchBlock = htmlOffline.match(/data-item-id="remote-branch"[\s\S]*?<\/div>\s*<span class="action-active-caption"/)?.[0] || "";
+  assert.equal((branchBlock.match(/class="action-icon-btn/g) || []).length, 3);
+  assert.match(branchBlock, /data-action="archive"[^>]*disabled/);
+  assert.match(branchBlock, /data-action="delete"(?![^>]*disabled)/);
+  assert.match(branchBlock, /data-action="keep"(?![^>]*disabled)/);
 
   // English rendering works as well.
   const enHtml = renderCleanupApprovalHtml(samplePlan({ language: "en" }), { live: false });

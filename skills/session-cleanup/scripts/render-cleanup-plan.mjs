@@ -42,6 +42,10 @@ export const copy = {
     expandAll: "展开全部命令",
     collapseAll: "收起全部命令",
     itemsUnit: "项",
+    confirmHint: "再次点击确认改为「{action}」",
+    movedToast: "已移出原分组并移至「{group}」",
+    jumpToMoved: "定位查看",
+    actionUnavailable: "此资源类型不支持该清理方式",
     defaultPrefix: "默认：",
     modifiedTag: "已调整",
     blockedTag: "BLOCKED",
@@ -126,6 +130,10 @@ export const copy = {
     expandAll: "Expand all commands",
     collapseAll: "Collapse all commands",
     itemsUnit: "items",
+    confirmHint: "Click again to switch to \"{action}\"",
+    movedToast: "Moved out of current group to \"{group}\"",
+    jumpToMoved: "Locate",
+    actionUnavailable: "Not available for this resource type",
     defaultPrefix: "Default: ",
     modifiedTag: "Adjusted",
     blockedTag: "BLOCKED",
@@ -385,11 +393,26 @@ const resolveLabels = (language, overrides) => {
   };
 };
 
-const renderItemRow = (item, labels, categoryTitle) => {
-  const actionOptions = item.allowedActions
+const ACTION_ICONS = {
+  archive: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"></rect><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path></svg>`,
+  delete: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>`,
+  keep: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-2.9 8.7-7 10-4.1-1.3-7-5.4-7-10V6l7-3z"></path><path d="M9.5 12.2l1.7 1.7 3.5-3.6"></path></svg>`,
+  transition: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.3 2.3 4.8-4.8"></path></svg>`,
+};
+
+const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
+  // Always render a consistent 3-icon button group; work items swap the first slot to "transition".
+  const buttonSlots = item.allowedActions.includes("transition")
+    ? ["transition", "delete", "keep"]
+    : ["archive", "delete", "keep"];
+
+  const actionButtons = buttonSlots
     .map((action) => {
-      const selected = action === item.defaultAction ? " selected" : "";
-      return `<option value="${escapeHtml(action)}"${selected}>${escapeHtml(labels.actions[action] || action)}</option>`;
+      const allowed = item.allowedActions.includes(action);
+      const active = action === item.defaultAction;
+      const actionLabel = labels.actions[action] || action;
+      const tooltip = allowed ? actionLabel : `${actionLabel}（${labels.actionUnavailable}）`;
+      return `<button type="button" class="action-icon-btn${active ? " is-active" : ""}" data-action="${escapeHtml(action)}" aria-label="${escapeHtml(actionLabel)}" aria-pressed="${active ? "true" : "false"}" title="${escapeHtml(tooltip)}"${allowed ? "" : " disabled"}>${ACTION_ICONS[action] || ""}</button>`;
     })
     .join("");
 
@@ -415,21 +438,21 @@ const renderItemRow = (item, labels, categoryTitle) => {
     ? `<div><dt>${escapeHtml(labels.targetLabel)}</dt><dd><code>${escapeHtml(item.targetPath)}</code></dd></div>`
     : "";
 
-  return `<li class="cleanup-item${item.blocked ? " is-blocked" : ""}" data-item-id="${escapeHtml(item.id)}" data-default-action="${escapeHtml(item.defaultAction)}" data-category-id="${escapeHtml(item.category)}">
+  return `<li class="cleanup-item${item.blocked ? " is-blocked" : ""}" data-item-id="${escapeHtml(item.id)}" data-default-action="${escapeHtml(item.defaultAction)}" data-current-action="${escapeHtml(item.defaultAction)}" data-category-id="${escapeHtml(item.category)}" data-original-index="${originalIndex}">
   <div class="item-main">
     <div class="item-controls">
-      <div class="select-wrap" data-action="${escapeHtml(item.defaultAction)}">
-        <span class="select-dot" aria-hidden="true"></span>
-        <select class="action-select" aria-label="${escapeHtml(item.title)}">
-          ${actionOptions}
-        </select>
-        <span class="select-chevron" aria-hidden="true">▾</span>
+      <div class="action-btn-group" role="group" aria-label="${escapeHtml(item.title)}">
+        ${actionButtons}
       </div>
+      <span class="action-active-caption">${escapeHtml(labels.actions[item.defaultAction] || item.defaultAction)}</span>
+      <div class="action-confirm-hint" role="status" aria-live="polite" hidden></div>
       <button type="button" class="note-toggle-btn" aria-expanded="false">${escapeHtml(labels.addNote)}</button>
     </div>
     <div class="item-info">
-      <div class="item-title-line">
+      <div class="item-title-row">
         <h3 class="item-title">${titleHtml}</h3>
+      </div>
+      <div class="item-tags-row">
         ${categoryPill}
         <span class="pill pill-type">${escapeHtml(item.resourceType)}</span>
         ${machinePill}
@@ -494,20 +517,26 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     : "";
 
   const categoryTitleMap = new Map(plan.categories.map((category) => [category.id, category.title]));
-  const actionOrder = ["archive", "delete", "transition", "keep"];
-  let groupIndex = 0;
+  const hasTransitionOption = plan.items.some((item) => item.allowedActions.includes("transition"));
+  const actionOrder = hasTransitionOption
+    ? ["archive", "delete", "transition", "keep"]
+    : ["archive", "delete", "keep"];
+  let visibleGroupIndex = 0;
 
+  // Render every eligible action group container (empty ones start hidden) so moving an item immediately lands in its target group.
   const actionGroupsHtml = actionOrder
     .map((action) => {
-      const groupItems = plan.items.filter((item) => item.defaultAction === action);
-      if (groupItems.length === 0) return "";
-      groupIndex += 1;
-      const indexText = String(groupIndex).padStart(2, "0");
+      const groupItems = plan.items
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => item.defaultAction === action);
+      const isEmpty = groupItems.length === 0;
+      if (!isEmpty) visibleGroupIndex += 1;
+      const indexText = String(isEmpty ? 0 : visibleGroupIndex).padStart(2, "0");
       const meta = labels.actionGroups[action] || { title: labels.actions[action] || action, description: "" };
       const descHtml = meta.description
         ? `<p class="action-group-desc">${escapeHtml(meta.description)}</p>`
         : "";
-      return `<section class="action-group" data-action-group="${escapeHtml(action)}">
+      return `<section class="action-group" data-action-group="${escapeHtml(action)}"${isEmpty ? " hidden" : ""}>
   <header class="action-group-head">
     <div>
       <div class="action-group-title-wrap">
@@ -519,11 +548,10 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     <span class="action-group-count">${groupItems.length} ${escapeHtml(labels.itemsUnit)}</span>
   </header>
   <ul class="item-list">
-    ${groupItems.map((item) => renderItemRow(item, labels, categoryTitleMap.get(item.category) || "")).join("\n")}
+    ${groupItems.map(({ item, idx }) => renderItemRow(item, labels, categoryTitleMap.get(item.category) || "", idx)).join("\n")}
   </ul>
 </section>`;
     })
-    .filter(Boolean)
     .join("\n");
 
   const transitionStat = counts.transition > 0 || plan.items.some((item) => item.allowedActions.includes("transition"))
@@ -553,6 +581,14 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     `data-copy-copy="${escapeHtml(labels.copy)}"`,
     `data-copy-expand-all="${escapeHtml(labels.expandAll)}"`,
     `data-copy-collapse-all="${escapeHtml(labels.collapseAll)}"`,
+    `data-copy-items-unit="${escapeHtml(labels.itemsUnit)}"`,
+    `data-copy-confirm-hint="${escapeHtml(labels.confirmHint)}"`,
+    `data-copy-moved-toast="${escapeHtml(labels.movedToast)}"`,
+    `data-copy-jump-to-moved="${escapeHtml(labels.jumpToMoved)}"`,
+    `data-copy-action-archive="${escapeHtml(labels.actions.archive)}"`,
+    `data-copy-action-delete="${escapeHtml(labels.actions.delete)}"`,
+    `data-copy-action-keep="${escapeHtml(labels.actions.keep)}"`,
+    `data-copy-action-transition="${escapeHtml(labels.actions.transition)}"`,
     `data-copy-sent-approve="${escapeHtml(labels.sentApprove)}"`,
     `data-copy-sent-revise="${escapeHtml(labels.sentRevise)}"`,
     `data-copy-saved-offline-title="${escapeHtml(labels.savedOfflineTitle)}"`,
@@ -636,6 +672,11 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     </section>
 
     ${offlineFooter}
+
+    <div id="move-toast" class="move-toast" role="status" aria-live="polite" hidden>
+      <span id="move-toast-text"></span>
+      <button type="button" id="move-toast-jump" class="move-toast-jump">${escapeHtml(labels.jumpToMoved)}</button>
+    </div>
 
     <div class="decision-bar">
       <div class="decision-bar-inner">

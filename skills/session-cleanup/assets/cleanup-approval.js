@@ -18,6 +18,10 @@
     copy: root.dataset.copyCopy || "复制",
     expandAll: root.dataset.copyExpandAll || "展开全部命令",
     collapseAll: root.dataset.copyCollapseAll || "收起全部命令",
+    itemsUnit: root.dataset.copyItemsUnit || "项",
+    confirmHint: root.dataset.copyConfirmHint || "再次点击确认改为「{action}」",
+    movedToast: root.dataset.copyMovedToast || "已移出原分组并移至「{group}」",
+    jumpToMoved: root.dataset.copyJumpToMoved || "定位查看",
     sentApprove: root.dataset.copySentApprove || "已批准，Agent 正在二次复核并执行清理。",
     sentRevise: root.dataset.copySentRevise || "调整意见已发送给 Agent，正在重新整理方案，页面将在修订完成后自动刷新。",
     savedOfflineTitle: root.dataset.copySavedOfflineTitle || "审批意见已保存至本地文件，请将以下回执发给 Agent 继续处理：",
@@ -27,10 +31,17 @@
     liveConnected: root.dataset.copyLiveConnected || "实时同步已连接",
     liveDisconnected: root.dataset.copyLiveDisconnected || "连接已断开，正在重连",
     liveError: root.dataset.copyLiveError || "刷新异常，当前显示上一有效版本",
+    actionLabels: {
+      archive: root.dataset.copyActionArchive || "归档至私有目录",
+      delete: root.dataset.copyActionDelete || "直接删除",
+      keep: root.dataset.copyActionKeep || "保留现状",
+      transition: root.dataset.copyActionTransition || "流转至终态",
+    },
   };
 
   const rows = Array.from(root.querySelectorAll(".cleanup-item"));
   const sections = Array.from(root.querySelectorAll(".action-group"));
+  const sectionByAction = new Map(sections.map((section) => [section.dataset.actionGroup, section]));
   const globalInput = document.getElementById("global-comment-input");
   const primaryBtn = document.getElementById("primary-decision-btn");
   const primaryLabel = document.getElementById("primary-decision-label");
@@ -46,10 +57,16 @@
   const feedbackReceiptCode = document.getElementById("feedback-receipt-code");
   const copyReceiptBtn = document.getElementById("copy-receipt-btn");
   const liveIndicator = document.getElementById("live-indicator");
+  const moveToast = document.getElementById("move-toast");
+  const moveToastText = document.getElementById("move-toast-text");
+  const moveToastJump = document.getElementById("move-toast-jump");
 
   let onlyModified = false;
   let allExpanded = false;
   let submitted = false;
+  let armed = null;
+  let toastTimer = null;
+  let lastMovedRow = null;
 
   const formatText = (template, vars) =>
     template.replace(/\{(\w+)\}/g, (_, key) => String(vars[key] ?? ""));
@@ -97,11 +114,57 @@
 
   const refreshSticky = bindStickyHeadings();
 
+  const clearArmed = () => {
+    if (!armed) return;
+    clearTimeout(armed.timer);
+    armed.button.classList.remove("is-armed");
+    const hint = armed.row.querySelector(".action-confirm-hint");
+    if (hint) {
+      hint.hidden = true;
+      hint.textContent = "";
+      delete hint.dataset.targetAction;
+    }
+    armed = null;
+    refreshSticky();
+  };
+
+  const armActionChange = (row, button, targetAction) => {
+    clearArmed();
+    button.classList.add("is-armed");
+    const hint = row.querySelector(".action-confirm-hint");
+    if (hint) {
+      hint.textContent = formatText(copy.confirmHint, {
+        action: copy.actionLabels[targetAction] || targetAction,
+      });
+      hint.dataset.targetAction = targetAction;
+      hint.hidden = false;
+    }
+    armed = {
+      row,
+      button,
+      targetAction,
+      timer: setTimeout(() => clearArmed(), 6500),
+    };
+    refreshSticky();
+  };
+
+  const showMoveToast = (row, targetAction) => {
+    if (!moveToast || !moveToastText) return;
+    const targetSection = sectionByAction.get(targetAction);
+    const groupTitle = targetSection?.querySelector("h2")?.textContent || copy.actionLabels[targetAction] || targetAction;
+    moveToastText.textContent = formatText(copy.movedToast, { group: groupTitle });
+    lastMovedRow = row;
+    moveToast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      moveToast.hidden = true;
+    }, 4500);
+  };
+
   const readRowState = (row) => {
-    const select = row.querySelector(".action-select");
     const note = row.querySelector(".item-note-input");
     const defaultAction = row.dataset.defaultAction || "keep";
-    const selectedAction = select ? select.value : defaultAction;
+    const selectedAction = row.dataset.currentAction || defaultAction;
     const comment = note ? note.value.trim() : "";
     const actionChanged = selectedAction !== defaultAction;
     return {
@@ -125,8 +188,10 @@
     }
   };
 
-  const applyFilterVisibility = () => {
+  const syncGroupsAndVisibility = () => {
     let visibleItems = 0;
+    let visibleGroupIndex = 0;
+
     for (const section of sections) {
       let sectionVisible = 0;
       const sectionRows = section.querySelectorAll(".cleanup-item");
@@ -139,12 +204,22 @@
         }
       }
       section.hidden = sectionVisible === 0;
+
+      const countEl = section.querySelector(".action-group-count");
+      if (countEl) countEl.textContent = `${sectionVisible} ${copy.itemsUnit}`;
+
+      if (sectionVisible > 0) {
+        visibleGroupIndex += 1;
+        const idxEl = section.querySelector(".action-group-index");
+        if (idxEl) idxEl.textContent = String(visibleGroupIndex).padStart(2, "0");
+      }
     }
+
     if (emptyFilterNote) emptyFilterNote.hidden = !(onlyModified && visibleItems === 0);
     refreshSticky();
   };
 
-  // Recompute per-row visual markers, summary counters, and the bottom CTA button state.
+  // Recompute per-row button states, summary counters, and the bottom CTA button state.
   const syncState = () => {
     const states = [];
     let actionChanges = 0;
@@ -158,8 +233,14 @@
 
       row.classList.toggle("is-modified", state.modified);
 
-      const selectWrap = row.querySelector(".select-wrap");
-      if (selectWrap) selectWrap.dataset.action = state.selectedAction;
+      for (const button of row.querySelectorAll(".action-icon-btn")) {
+        const active = button.dataset.action === state.selectedAction;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-pressed", String(active));
+      }
+
+      const caption = row.querySelector(".action-active-caption");
+      if (caption) caption.textContent = copy.actionLabels[state.selectedAction] || state.selectedAction;
 
       const modifiedPill = row.querySelector(".pill-modified");
       if (modifiedPill) modifiedPill.hidden = !state.actionChanged;
@@ -178,7 +259,7 @@
     const isDirty = totalChanges > 0;
 
     updateCounts(states);
-    applyFilterVisibility();
+    syncGroupsAndVisibility();
 
     if (summaryEl) {
       summaryEl.textContent = isDirty
@@ -199,6 +280,23 @@
     }
 
     return { states, actionChanges, commentCount, globalComment, isDirty };
+  };
+
+  // Immediately move an item out of its current cleanup group into the target action group.
+  const commitActionChange = (row, targetAction, { notify = true } = {}) => {
+    clearArmed();
+    row.dataset.currentAction = targetAction;
+
+    const targetSection = sectionByAction.get(targetAction);
+    const targetList = targetSection?.querySelector(".item-list");
+    if (targetList && row.parentElement !== targetList) {
+      targetList.appendChild(row);
+      row.classList.remove("is-just-moved");
+      void row.offsetWidth;
+      row.classList.add("is-just-moved");
+      if (notify) showMoveToast(row, targetAction);
+    }
+    syncState();
   };
 
   const showFeedback = ({ tone = "info", title, receipt = "" }) => {
@@ -236,10 +334,17 @@
 
   const setFormLocked = (locked) => {
     submitted = locked;
+    clearArmed();
     if (primaryBtn) primaryBtn.disabled = locked;
     if (resetBtn) resetBtn.hidden = locked || !syncState().isDirty;
-    for (const control of root.querySelectorAll(".action-select, .item-note-input, #global-comment-input")) {
-      control.disabled = locked;
+    for (const control of root.querySelectorAll(".action-icon-btn, .item-note-input, #global-comment-input")) {
+      if (locked) {
+        if (!control.disabled) control.dataset.wasEnabled = "true";
+        control.disabled = true;
+      } else if (control.dataset.wasEnabled === "true") {
+        control.disabled = false;
+        delete control.dataset.wasEnabled;
+      }
     }
   };
 
@@ -309,13 +414,29 @@
 
   const bindRowEvents = () => {
     for (const row of rows) {
-      const select = row.querySelector(".action-select");
       const noteToggle = row.querySelector(".note-toggle-btn");
       const noteWrap = row.querySelector(".item-note-wrap");
       const noteInput = row.querySelector(".item-note-input");
       const copyBtn = row.querySelector(".copy-mini-btn");
 
-      select?.addEventListener("change", () => syncState());
+      for (const button of row.querySelectorAll(".action-icon-btn")) {
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          if (submitted || button.disabled) return;
+          const targetAction = button.dataset.action || "";
+          const currentAction = row.dataset.currentAction || row.dataset.defaultAction || "keep";
+          if (targetAction === currentAction) {
+            clearArmed();
+            return;
+          }
+          if (armed && armed.row === row && armed.targetAction === targetAction) {
+            commitActionChange(row, targetAction, { notify: true });
+          } else {
+            armActionChange(row, button, targetAction);
+          }
+        });
+      }
+
       noteInput?.addEventListener("input", () => syncState());
       noteToggle?.addEventListener("click", () => {
         if (!noteWrap) return;
@@ -330,30 +451,46 @@
         if (text) void copyText(text, copyBtn);
       });
     }
+
+    document.addEventListener("click", (event) => {
+      if (armed && !event.target.closest?.(".action-btn-group")) clearArmed();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") clearArmed();
+    });
   };
 
   const bindToolbarEvents = () => {
     globalInput?.addEventListener("input", () => syncState());
 
     resetBtn?.addEventListener("click", () => {
-      for (const row of rows) {
-        const select = row.querySelector(".action-select");
+      clearArmed();
+      const sorted = [...rows].sort(
+        (a, b) => Number(a.dataset.originalIndex || "0") - Number(b.dataset.originalIndex || "0"),
+      );
+      for (const row of sorted) {
+        const defaultAction = row.dataset.defaultAction || "keep";
+        row.dataset.currentAction = defaultAction;
+        const targetList = sectionByAction.get(defaultAction)?.querySelector(".item-list");
+        if (targetList) targetList.appendChild(row);
+        row.classList.remove("is-just-moved");
+
         const noteInput = row.querySelector(".item-note-input");
         const noteWrap = row.querySelector(".item-note-wrap");
         const noteToggle = row.querySelector(".note-toggle-btn");
-        if (select) select.value = row.dataset.defaultAction || "keep";
         if (noteInput) noteInput.value = "";
         if (noteWrap) noteWrap.hidden = true;
         noteToggle?.setAttribute("aria-expanded", "false");
       }
       if (globalInput) globalInput.value = "";
+      if (moveToast) moveToast.hidden = true;
       syncState();
     });
 
     filterModifiedBtn?.addEventListener("click", () => {
       onlyModified = !onlyModified;
       filterModifiedBtn.setAttribute("aria-pressed", String(onlyModified));
-      applyFilterVisibility();
+      syncGroupsAndVisibility();
     });
 
     toggleCommandsBtn?.addEventListener("click", () => {
@@ -364,6 +501,15 @@
         details.open = allExpanded;
       }
       refreshSticky();
+    });
+
+    moveToastJump?.addEventListener("click", () => {
+      if (!lastMovedRow) return;
+      lastMovedRow.scrollIntoView({ behavior: "smooth", block: "center" });
+      lastMovedRow.classList.remove("is-just-moved");
+      void lastMovedRow.offsetWidth;
+      lastMovedRow.classList.add("is-just-moved");
+      if (moveToast) moveToast.hidden = true;
     });
 
     copyReceiptBtn?.addEventListener("click", () => {
