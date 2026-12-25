@@ -79,6 +79,24 @@ export const copy = {
       keep: "保留现状",
       transition: "流转至终态",
     },
+    actionGroups: {
+      archive: {
+        title: "转移到主仓库私有目录归档",
+        description: "不可重现资产与会话记录（创意、架构、思路、实施方案等），无覆盖转移至主仓库私有归档目录。",
+      },
+      delete: {
+        title: "直接删除",
+        description: "可重现测试/验收产物、截图、临时服务，以及通过安全门禁的分支与 Worktree。",
+      },
+      transition: {
+        title: "流转项目管理工作项",
+        description: "已确认绑定且满足验收条件的工作项，按当前工作流元数据流转至合法成功终态。",
+      },
+      keep: {
+        title: "保留现状",
+        description: "默认不作自动变更的项目，含跨机器委派人工选择项、受保护项或触发安全门禁的阻断项。",
+      },
+    },
     risks: {
       LOW: "LOW · 低风险",
       MEDIUM: "MEDIUM · 中风险",
@@ -144,6 +162,24 @@ export const copy = {
       delete: "Delete directly",
       keep: "Keep as is",
       transition: "Transition to terminal",
+    },
+    actionGroups: {
+      archive: {
+        title: "Archive to Main Repository Private Directory",
+        description: "Non-reproducible assets and session records moved without overwrite into the Git-ignored private archive.",
+      },
+      delete: {
+        title: "Delete Directly",
+        description: "Reproducible test/acceptance data, screenshots, temporary services, and gate-verified branches or worktrees.",
+      },
+      transition: {
+        title: "Transition Project-Management Work Items",
+        description: "Confirmed bound work items with verified acceptance evidence moved to their workflow-resolved terminal state.",
+      },
+      keep: {
+        title: "Keep As Is",
+        description: "Items left untouched by default, including delegated remote choices, protected files, and safety-blocked entries.",
+      },
     },
     risks: {
       LOW: "LOW risk",
@@ -344,11 +380,12 @@ const resolveLabels = (language, overrides) => {
     ...base,
     ...overrides,
     actions: { ...base.actions, ...(overrides.actions || {}) },
+    actionGroups: { ...base.actionGroups, ...(overrides.actionGroups || {}) },
     risks: { ...base.risks, ...(overrides.risks || {}) },
   };
 };
 
-const renderItemRow = (item, labels) => {
+const renderItemRow = (item, labels, categoryTitle) => {
   const actionOptions = item.allowedActions
     .map((action) => {
       const selected = action === item.defaultAction ? " selected" : "";
@@ -361,6 +398,9 @@ const renderItemRow = (item, labels) => {
     ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>`
     : escapeHtml(item.title);
 
+  const categoryPill = categoryTitle
+    ? `<span class="pill pill-category">${escapeHtml(categoryTitle)}</span>`
+    : "";
   const blockedPill = item.blocked ? `<span class="pill pill-blocked">${escapeHtml(labels.blockedTag)}</span>` : "";
   const machinePill = item.machine
     ? `<span class="pill pill-type">${escapeHtml(`${labels.machinePrefix}${item.machine}`)}</span>`
@@ -375,11 +415,22 @@ const renderItemRow = (item, labels) => {
     ? `<div><dt>${escapeHtml(labels.targetLabel)}</dt><dd><code>${escapeHtml(item.targetPath)}</code></dd></div>`
     : "";
 
-  return `<li class="cleanup-item${item.blocked ? " is-blocked" : ""}" data-item-id="${escapeHtml(item.id)}" data-default-action="${escapeHtml(item.defaultAction)}">
+  return `<li class="cleanup-item${item.blocked ? " is-blocked" : ""}" data-item-id="${escapeHtml(item.id)}" data-default-action="${escapeHtml(item.defaultAction)}" data-category-id="${escapeHtml(item.category)}">
   <div class="item-main">
+    <div class="item-controls">
+      <div class="select-wrap" data-action="${escapeHtml(item.defaultAction)}">
+        <span class="select-dot" aria-hidden="true"></span>
+        <select class="action-select" aria-label="${escapeHtml(item.title)}">
+          ${actionOptions}
+        </select>
+        <span class="select-chevron" aria-hidden="true">▾</span>
+      </div>
+      <button type="button" class="note-toggle-btn" aria-expanded="false">${escapeHtml(labels.addNote)}</button>
+    </div>
     <div class="item-info">
       <div class="item-title-line">
         <h3 class="item-title">${titleHtml}</h3>
+        ${categoryPill}
         <span class="pill pill-type">${escapeHtml(item.resourceType)}</span>
         ${machinePill}
         <span class="pill ${riskClass}">${escapeHtml(labels.risks[item.risk] || item.risk)}</span>
@@ -393,30 +444,20 @@ const renderItemRow = (item, labels) => {
       </div>
       ${reasonHtml}
       ${blockedNote}
-    </div>
-    <div class="item-controls">
-      <div class="select-wrap" data-action="${escapeHtml(item.defaultAction)}">
-        <span class="select-dot" aria-hidden="true"></span>
-        <select class="action-select" aria-label="${escapeHtml(item.title)}">
-          ${actionOptions}
-        </select>
-        <span class="select-chevron" aria-hidden="true">▾</span>
+      <div class="item-note-wrap" hidden>
+        <textarea class="item-note-input" rows="2" placeholder="${escapeHtml(labels.notePlaceholder)}" aria-label="${escapeHtml(item.title)}"></textarea>
       </div>
-      <button type="button" class="note-toggle-btn" aria-expanded="false">${escapeHtml(labels.addNote)}</button>
+      <details class="item-details">
+        <summary>${escapeHtml(labels.detailsSummary)}</summary>
+        <dl class="detail-grid">
+          <div><dt>${escapeHtml(labels.evidenceLabel)}</dt><dd>${escapeHtml(item.evidence)}</dd></div>
+          ${targetRow}
+          <div><dt>${escapeHtml(labels.commandLabel)}</dt><dd><pre><code>${escapeHtml(item.command)}</code></pre></dd></div>
+          <div><dt>${escapeHtml(labels.recoveryLabel)}</dt><dd>${escapeHtml(item.recovery)}</dd></div>
+        </dl>
+      </details>
     </div>
   </div>
-  <div class="item-note-wrap" hidden>
-    <textarea class="item-note-input" rows="2" placeholder="${escapeHtml(labels.notePlaceholder)}" aria-label="${escapeHtml(item.title)}"></textarea>
-  </div>
-  <details class="item-details">
-    <summary>${escapeHtml(labels.detailsSummary)}</summary>
-    <dl class="detail-grid">
-      <div><dt>${escapeHtml(labels.evidenceLabel)}</dt><dd>${escapeHtml(item.evidence)}</dd></div>
-      ${targetRow}
-      <div><dt>${escapeHtml(labels.commandLabel)}</dt><dd><pre><code>${escapeHtml(item.command)}</code></pre></dd></div>
-      <div><dt>${escapeHtml(labels.recoveryLabel)}</dt><dd>${escapeHtml(item.recovery)}</dd></div>
-    </dl>
-  </details>
 </li>`;
 };
 
@@ -452,25 +493,33 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     ? `<div class="revision-banner"><strong>${escapeHtml(labels.revisionNotes)}</strong>${escapeHtml(plan.revisionNotes)}</div>`
     : "";
 
-  const categoriesHtml = plan.categories
-    .map((category, index) => {
-      const catItems = plan.items.filter((item) => item.category === category.id);
-      if (catItems.length === 0) return "";
-      const indexText = String(index + 1).padStart(2, "0");
-      const descHtml = category.description
-        ? `<p class="category-desc">${escapeHtml(category.description)}</p>`
+  const categoryTitleMap = new Map(plan.categories.map((category) => [category.id, category.title]));
+  const actionOrder = ["archive", "delete", "transition", "keep"];
+  let groupIndex = 0;
+
+  const actionGroupsHtml = actionOrder
+    .map((action) => {
+      const groupItems = plan.items.filter((item) => item.defaultAction === action);
+      if (groupItems.length === 0) return "";
+      groupIndex += 1;
+      const indexText = String(groupIndex).padStart(2, "0");
+      const meta = labels.actionGroups[action] || { title: labels.actions[action] || action, description: "" };
+      const descHtml = meta.description
+        ? `<p class="action-group-desc">${escapeHtml(meta.description)}</p>`
         : "";
-      return `<section class="category-section" data-category-id="${escapeHtml(category.id)}">
-  <div class="category-head">
-    <div class="category-title-wrap">
-      <span class="category-index">${indexText}</span>
-      <h2>${escapeHtml(category.title)}</h2>
+      return `<section class="action-group" data-action-group="${escapeHtml(action)}">
+  <header class="action-group-head">
+    <div>
+      <div class="action-group-title-wrap">
+        <span class="action-group-index">${indexText}</span>
+        <h2>${escapeHtml(meta.title)}</h2>
+      </div>
+      ${descHtml}
     </div>
-    <span class="category-count">${catItems.length} ${escapeHtml(labels.itemsUnit)}</span>
-  </div>
-  ${descHtml}
+    <span class="action-group-count">${groupItems.length} ${escapeHtml(labels.itemsUnit)}</span>
+  </header>
   <ul class="item-list">
-    ${catItems.map((item) => renderItemRow(item, labels)).join("\n")}
+    ${groupItems.map((item) => renderItemRow(item, labels, categoryTitleMap.get(item.category) || "")).join("\n")}
   </ul>
 </section>`;
     })
@@ -576,8 +625,8 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
       </div>
     </section>
 
-    <div class="categories">
-      ${categoriesHtml}
+    <div class="action-groups">
+      ${actionGroupsHtml}
     </div>
     <p id="empty-filter-note" class="empty-filter-note" hidden>${escapeHtml(labels.emptyFilter)}</p>
 

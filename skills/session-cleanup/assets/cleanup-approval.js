@@ -30,7 +30,7 @@
   };
 
   const rows = Array.from(root.querySelectorAll(".cleanup-item"));
-  const sections = Array.from(root.querySelectorAll(".category-section"));
+  const sections = Array.from(root.querySelectorAll(".action-group"));
   const globalInput = document.getElementById("global-comment-input");
   const primaryBtn = document.getElementById("primary-decision-btn");
   const primaryLabel = document.getElementById("primary-decision-label");
@@ -53,6 +53,49 @@
 
   const formatText = (template, vars) =>
     template.replace(/\{(\w+)\}/g, (_, key) => String(vars[key] ?? ""));
+
+  // Track sticky group headings so each header gains a bottom shadow strictly while pinned.
+  const bindStickyHeadings = () => {
+    const tracked = Array.from(root.querySelectorAll(".action-group-head")).map((heading) => {
+      const anchor = document.createElement("span");
+      anchor.className = "sticky-anchor";
+      heading.before(anchor);
+      return { heading, anchor };
+    });
+    if (tracked.length === 0) return () => {};
+
+    let scheduled = false;
+    const updateSticky = () => {
+      scheduled = false;
+      const states = tracked.map(({ heading, anchor }) => {
+        if (heading.closest(".action-group")?.hidden) return false;
+        const top = parseFloat(getComputedStyle(heading).top) || 0;
+        const anchorTop = anchor.getBoundingClientRect().top;
+        const headingTop = heading.getBoundingClientRect().top;
+        return anchorTop < top - 0.5 && Math.abs(headingTop - top) < 1.5;
+      });
+      tracked.forEach(({ heading }, index) => {
+        heading.classList.toggle("is-stuck", states[index]);
+      });
+    };
+
+    const scheduleSticky = () => {
+      if (!scheduled) {
+        scheduled = true;
+        requestAnimationFrame(updateSticky);
+      }
+    };
+
+    window.addEventListener("scroll", scheduleSticky, { passive: true });
+    window.addEventListener("resize", scheduleSticky);
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(scheduleSticky).observe(root);
+    }
+    scheduleSticky();
+    return scheduleSticky;
+  };
+
+  const refreshSticky = bindStickyHeadings();
 
   const readRowState = (row) => {
     const select = row.querySelector(".action-select");
@@ -98,6 +141,7 @@
       section.hidden = sectionVisible === 0;
     }
     if (emptyFilterNote) emptyFilterNote.hidden = !(onlyModified && visibleItems === 0);
+    refreshSticky();
   };
 
   // Recompute per-row visual markers, summary counters, and the bottom CTA button state.
@@ -179,7 +223,6 @@
         button.textContent = prev;
       }, 1500);
     } catch {
-      const range = document.createRange();
       const target = document.createElement("textarea");
       target.value = text;
       target.style.position = "fixed";
@@ -188,7 +231,6 @@
       target.select();
       document.execCommand("copy");
       document.body.removeChild(target);
-      range.detach?.();
     }
   };
 
@@ -281,6 +323,7 @@
         noteWrap.hidden = !willOpen;
         noteToggle.setAttribute("aria-expanded", String(willOpen));
         if (willOpen) noteInput?.focus();
+        refreshSticky();
       });
       copyBtn?.addEventListener("click", () => {
         const text = copyBtn.dataset.copyValue || "";
@@ -320,6 +363,7 @@
       for (const details of root.querySelectorAll(".item-details")) {
         details.open = allExpanded;
       }
+      refreshSticky();
     });
 
     copyReceiptBtn?.addEventListener("click", () => {

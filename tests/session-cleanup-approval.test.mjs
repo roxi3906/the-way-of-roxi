@@ -149,6 +149,22 @@ test("renderer validates schema, escapes untrusted HTML, enforces Marrs Green th
   assert.match(htmlLive, /EventSource/);
   assert.match(htmlLive, /connect-src 'self'/);
 
+  // Action-based grouping, distinct group surfaces, sticky shadow headings, and left-side controls.
+  assert.match(htmlOffline, /data-action-group="archive"/);
+  assert.match(htmlOffline, /data-action-group="delete"/);
+  assert.match(htmlOffline, /--group-archive-body:/);
+  assert.match(htmlOffline, /--group-delete-body:/);
+  assert.match(htmlOffline, /--group-transition-body:/);
+  assert.match(htmlOffline, /--group-keep-body:/);
+  assert.match(htmlOffline, /\.action-group-head\.is-stuck/);
+  assert.match(htmlOffline, /bindStickyHeadings/);
+  const itemMainHtml = htmlOffline.match(/<div class="item-main">[\s\S]*?<\/div>\s*<\/li>/)?.[0] || "";
+  assert.ok(
+    itemMainHtml.indexOf('class="item-controls"') >= 0 &&
+      itemMainHtml.indexOf('class="item-info"') > itemMainHtml.indexOf('class="item-controls"'),
+    "Action selector controls must be rendered on the left before item info",
+  );
+
   // Branch item only exposes delete/keep options, not archive.
   const branchBlock = htmlOffline.match(/data-item-id="remote-branch"[\s\S]*?<\/select>/)?.[0] || "";
   assert.match(branchBlock, /value="delete"/);
