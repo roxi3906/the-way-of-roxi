@@ -333,6 +333,33 @@ test("auto-develop documents user journeys with external/internal tagging, colla
   }
 });
 
+test("session-cleanup documents asset classification defaults, Marrs Green approval web service, and revision loop", async () => {
+  const skill = await readFile(path.join(skillsRoot, "session-cleanup", "SKILL.md"), "utf8");
+  const classification = await readFile(
+    path.join(skillsRoot, "session-cleanup", "references", "classification-and-schema.md"),
+    "utf8",
+  );
+  const serviceDoc = await readFile(
+    path.join(skillsRoot, "session-cleanup", "references", "approval-web-service.md"),
+    "utf8",
+  );
+  const css = await readFile(
+    path.join(skillsRoot, "session-cleanup", "assets", "cleanup-approval.css"),
+    "utf8",
+  );
+
+  assert.match(skill, /classification-and-schema\.md/);
+  assert.match(skill, /approval-web-service\.md/);
+  assert.match(skill, /serve-cleanup-approval\.mjs/);
+  assert.match(skill, /Adjust Plan/);
+  assert.match(classification, /non_reproducible_assets/);
+  assert.match(classification, /reproducible_artifacts/);
+  assert.match(classification, /defaultAction/);
+  assert.match(serviceDoc, /mode: "revise"/);
+  assert.match(serviceDoc, /decision\.json/);
+  assert.match(css, /#008c8c/i);
+});
+
 test("the locked skills CLI discovers every canonical skill", async () => {
   const names = await discoverSkillNames();
   const { stdout } = await execFileAsync(skillsCli, ["add", root, "--list"], {

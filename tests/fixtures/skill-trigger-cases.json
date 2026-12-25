@@ -230,27 +230,34 @@
       "frontloadedSignalGroups": [
         ["session cleanup", "会话清理"],
         ["merged", "合并"],
-        ["remote and local", "远端和本地"]
+        ["remote and local", "远端和本地"],
+        ["approval web page", "cleanup approval", "收尾清理"]
       ],
       "negativeDescriptionSignalGroups": [
         ["do not use"],
         ["open or merely closed"],
         ["ordinary development"],
+        ["standalone cache or disk cleanup"],
+        ["authoring or modifying this skill"],
         ["general git"]
       ],
       "positivePrompts": [
         "PR #42 has merged. Clean up the session and delete its remote and local branches.",
-        "PR 已合并，清理会话、开发数据，并归档任务文档。"
+        "PR 已合并，清理会话、开发数据，并归档任务文档。",
+        "PR 已合入主干，帮忙做收尾清理，打开审批网页让我核对归档和删除项。"
       ],
       "paraphrasePrompts": [
         "Clean up the merged delivery's worktree and temporary files after I review the plan.",
         "合并后的会话清理，先给我按风险等级标注的清单。",
-        "PR 已合并，清理会话时把之前委派给其他机器的会话和资料路径也列出来，我手动选哪些归档。"
+        "PR 已合并，清理会话时把之前委派给其他机器的会话和资料路径也列出来，我手动选哪些归档。",
+        "已提交会话清理调整意见，请读取 decision.json 并重新整理清理方案。"
       ],
       "negativePrompts": [
         "Create a branch and implement the feature.",
         "PR 还没合并，帮我解决评审意见。",
-        "Explain what git branch -d does without cleaning a delivery."
+        "Explain what git branch -d does without cleaning a delivery.",
+        "帮我清一下本地 node_modules 缓存和磁盘空间，这次没有合并 PR。",
+        "优化 session-cleanup skill 的审批网页样式和触发词。"
       ],
       "explicitInvocations": {
         "amp": "/session-cleanup",

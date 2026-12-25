@@ -1,7 +1,7 @@
 interface:
   display_name: "Session Cleanup"
-  short_description: "Safely clean merged delivery branches and artifacts"
-  default_prompt: "Use $session-cleanup for this merged delivery. Verify ownership, present a risk-tagged plan with exact commands, and wait for explicit approval. List delegated sessions and paths by machine for manual archive selection."
+  short_description: "Clean merged deliveries via Marrs Green approval page"
+  default_prompt: "Use $session-cleanup for this merged delivery. Classify assets by default archive/delete/keep policy, start the JSON-backed Marrs Green approval page, apply any requested plan revisions, and wait for explicit approval before executing."
 
 policy:
   allow_implicit_invocation: true
