@@ -288,14 +288,18 @@
     clearArmed();
     row.dataset.currentAction = targetAction;
 
-    const targetSection = sectionByAction.get(targetAction);
+    const targetGroupId =
+      targetAction === row.dataset.defaultAction && row.dataset.defaultGroup
+        ? row.dataset.defaultGroup
+        : targetAction;
+    const targetSection = sectionByAction.get(targetGroupId);
     const targetList = targetSection?.querySelector(".item-list");
     if (targetList && row.parentElement !== targetList) {
       targetList.appendChild(row);
       row.classList.remove("is-just-moved");
       void row.offsetWidth;
       row.classList.add("is-just-moved");
-      if (notify) showMoveToast(row, targetAction);
+      if (notify) showMoveToast(row, targetGroupId);
     }
     syncState();
   };
@@ -471,8 +475,9 @@
       );
       for (const row of sorted) {
         const defaultAction = row.dataset.defaultAction || "keep";
+        const defaultGroup = row.dataset.defaultGroup || defaultAction;
         row.dataset.currentAction = defaultAction;
-        const targetList = sectionByAction.get(defaultAction)?.querySelector(".item-list");
+        const targetList = sectionByAction.get(defaultGroup)?.querySelector(".item-list");
         if (targetList) targetList.appendChild(row);
         row.classList.remove("is-just-moved");
 

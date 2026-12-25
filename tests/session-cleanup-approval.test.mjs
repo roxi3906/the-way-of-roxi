@@ -86,19 +86,42 @@ const samplePlan = (overrides = {}) => ({
       id: "session-thread",
       category: "non_reproducible_assets",
       resourceType: "开发会话",
+      sessionName: "PR #42 主开发会话",
       sessionTool: "T3 Code (t3_thread_organize)",
       title: "PR #42 主开发线程",
       pathOrRef: "t3://thread/demo-42",
-      targetPath: "/tmp/main-repo/.ai/session-archive/pr-42-deadbeef/session-42.md",
+      targetPath: "",
       defaultAction: "archive_session",
-      allowedActions: ["archive", "archive_session", "keep"],
+      allowedActions: ["archive_session", "keep"],
       risk: "LOW",
       blocked: false,
       blockedReason: "",
-      classificationReason: "宿主提供原生会话管理归档能力，可直接通过工具归档会话或导出至私有目录。",
+      classificationReason: "宿主提供原生会话管理归档能力，仅支持通过工具归档会话或保留现状（不支持归档到主仓库私有目录）。",
       evidence: "本次交付主线程，状态已完成。",
       command: "t3_thread_organize(threadId=\"demo-42\", action=\"archive\")",
       recovery: "在 T3 Code 归档列表中可重新打开该线程。",
+      machine: "",
+      link: "",
+    },
+    {
+      id: "session-unsupported",
+      category: "non_reproducible_assets",
+      resourceType: "开发会话",
+      sessionName: "PR #42 早期调研会话",
+      sessionTool: "Cursor（暂不支持自动归档）",
+      sessionArchiveUnsupported: true,
+      title: "PR #42 早期方案调研会话（需手动归档）",
+      pathOrRef: "cursor://session/demo-42-early",
+      targetPath: "",
+      defaultAction: "keep",
+      allowedActions: ["keep"],
+      risk: "LOW",
+      blocked: false,
+      blockedReason: "",
+      classificationReason: "该会话所属工具暂不支持原生归档接口，整理至独立分区供手动处理。",
+      evidence: "本次交付关联的早期调研会话，工具未暴露归档 API。",
+      command: "none",
+      recovery: "请在 Cursor 会话面板中手动归档或保留。",
       machine: "",
       link: "",
     },
@@ -169,16 +192,18 @@ test("renderer validates schema, escapes untrusted HTML, enforces Marrs Green th
   assert.match(htmlLive, /EventSource/);
   assert.match(htmlLive, /connect-src 'self'/);
 
-  // Action-based grouping, distinct group surfaces, sticky shadow headings, 3-icon two-click button group, and tags below title.
+  // Action-based grouping, distinct group surfaces, sticky shadow headings, capability-scoped buttons, and tag ordering.
   assert.match(htmlOffline, /data-action-group="archive"/);
   assert.match(htmlOffline, /data-action-group="archive_session"/);
   assert.match(htmlOffline, /data-action-group="delete"/);
   assert.match(htmlOffline, /data-action-group="keep"/);
+  assert.match(htmlOffline, /data-action-group="manual_sessions"/);
   assert.match(htmlOffline, /--group-archive-body:/);
   assert.match(htmlOffline, /--group-archive-session-body:/);
   assert.match(htmlOffline, /--group-delete-body:/);
   assert.match(htmlOffline, /--group-transition-body:/);
   assert.match(htmlOffline, /--group-keep-body:/);
+  assert.match(htmlOffline, /--group-manual-sessions-body:/);
   assert.match(htmlOffline, /T3 Code \(t3_thread_organize\)/);
   assert.match(htmlOffline, /通过工具归档会话/);
   assert.match(htmlOffline, /\.action-group-head\.is-stuck/);
@@ -186,32 +211,46 @@ test("renderer validates schema, escapes untrusted HTML, enforces Marrs Green th
   assert.match(htmlOffline, /armActionChange/);
   assert.match(htmlOffline, /commitActionChange/);
   assert.doesNotMatch(htmlOffline, /<select\b/);
+  assert.doesNotMatch(htmlOffline, /LOW · 低风险|MEDIUM · 中风险|HIGH · 高风险/);
 
-  const itemMainHtml = htmlOffline.match(/<div class="item-main">[\s\S]*?<\/div>\s*<\/li>/)?.[0] || "";
+  // Session item tag ordering: modified -> pure English risk -> session name -> session tool -> category/type.
+  const sessionRow = htmlOffline.match(/data-item-id="session-thread"[\s\S]*?<\/li>/)?.[0] || "";
+  const sessionTags = sessionRow.match(/<div class="item-tags-row">[\s\S]*?<\/div>/)?.[0] || "";
+  assert.match(sessionTags, />LOW<\/span>/);
+  const idxModified = sessionTags.indexOf("pill-modified");
+  const idxRisk = sessionTags.indexOf("pill-risk-low");
+  const idxSessionName = sessionTags.indexOf("pill-session-name");
+  const idxSessionTool = sessionTags.indexOf("pill-session-tool");
+  const idxCategory = sessionTags.indexOf("pill-category");
   assert.ok(
-    itemMainHtml.indexOf('class="item-controls"') >= 0 &&
-      itemMainHtml.indexOf('class="item-info"') > itemMainHtml.indexOf('class="item-controls"'),
-    "Action button group must be rendered on the left before item info",
-  );
-  assert.ok(
-    itemMainHtml.indexOf('class="item-title-row"') >= 0 &&
-      itemMainHtml.indexOf('class="item-tags-row"') > itemMainHtml.indexOf('class="item-title-row"'),
-    "Attributes and tags must be placed below the item title",
+    idxModified >= 0 &&
+      idxRisk > idxModified &&
+      idxSessionName > idxRisk &&
+      idxSessionTool > idxSessionName &&
+      idxCategory > idxSessionTool,
+    "Tags must appear in order: modified -> English risk -> session name -> session tool -> category",
   );
 
-  // Session item offers archive, archive_session, and keep in its 3-icon button group.
-  const sessionBlock = htmlOffline.match(/data-item-id="session-thread"[\s\S]*?<\/div>\s*<span class="action-active-caption"/)?.[0] || "";
-  assert.equal((sessionBlock.match(/class="action-icon-btn/g) || []).length, 3);
-  assert.match(sessionBlock, /data-action="archive"(?![^>]*disabled)/);
-  assert.match(sessionBlock, /data-action="archive_session"(?![^>]*disabled)/);
-  assert.match(sessionBlock, /data-action="keep"(?![^>]*disabled)/);
+  // Session thread only renders supported actions (archive_session + keep), omitting unsupported repo archive.
+  const sessionBtns = sessionRow.match(/<div class="action-btn-group"[\s\S]*?<\/div>/)?.[0] || "";
+  assert.equal((sessionBtns.match(/class="action-icon-btn/g) || []).length, 2);
+  assert.match(sessionBtns, /data-action="archive_session"/);
+  assert.match(sessionBtns, /data-action="keep"/);
+  assert.doesNotMatch(sessionBtns, /data-action="archive"/);
+  assert.doesNotMatch(sessionBtns, /data-action="delete"/);
 
-  // Branch item renders 3 icon buttons with archive disabled while delete and keep remain enabled.
+  // Unsupported-tool session is placed in the dedicated manual_sessions section with only its supported keep button.
+  const manualSection =
+    htmlOffline.match(/<section class="action-group" data-action-group="manual_sessions"[\s\S]*?<\/section>/)?.[0] || "";
+  assert.match(manualSection, /data-item-id="session-unsupported"/);
+  assert.match(manualSection, /PR #42 早期调研会话/);
+
+  // Branch item renders ONLY its 2 supported actions (delete + keep), omitting unsupported archive.
   const branchBlock = htmlOffline.match(/data-item-id="remote-branch"[\s\S]*?<\/div>\s*<span class="action-active-caption"/)?.[0] || "";
-  assert.equal((branchBlock.match(/class="action-icon-btn/g) || []).length, 3);
-  assert.match(branchBlock, /data-action="archive"[^>]*disabled/);
-  assert.match(branchBlock, /data-action="delete"(?![^>]*disabled)/);
-  assert.match(branchBlock, /data-action="keep"(?![^>]*disabled)/);
+  assert.equal((branchBlock.match(/class="action-icon-btn/g) || []).length, 2);
+  assert.match(branchBlock, /data-action="delete"/);
+  assert.match(branchBlock, /data-action="keep"/);
+  assert.doesNotMatch(branchBlock, /data-action="archive"/);
 
   // English rendering works as well.
   const enHtml = renderCleanupApprovalHtml(samplePlan({ language: "en" }), { live: false });
@@ -225,13 +264,17 @@ test("schema validator rejects unsafe URLs, disallowed defaults, and executable 
   assert.throws(() => validateCleanupPlan(badUrl), /Unsafe URL/);
 
   const badDefault = samplePlan();
-  badDefault.items[3].defaultAction = "archive";
+  badDefault.items[4].defaultAction = "archive";
   assert.throws(() => validateCleanupPlan(badDefault), /allowedActions/);
 
   const badBlocked = samplePlan();
-  badBlocked.items[2].blocked = true;
-  badBlocked.items[2].blockedReason = "Dirty worktree";
+  badBlocked.items[3].blocked = true;
+  badBlocked.items[3].blockedReason = "Dirty worktree";
   assert.throws(() => validateCleanupPlan(badBlocked), /Blocked item/);
+
+  const badUnsupportedSession = samplePlan();
+  badUnsupportedSession.items[2].allowedActions = ["archive_session", "keep"];
+  assert.throws(() => validateCleanupPlan(badUnsupportedSession), /sessionArchiveUnsupported/);
 });
 
 test("decision validator enforces approve vs revise semantics and rejects stale or illegal overrides", () => {
@@ -299,7 +342,7 @@ test("render CLI renders standalone snapshot and refuses overwriting plan input"
     const { stdout } = await execFileAsync(process.execPath, [renderCli, "--plan", planPath, "--output", outputPath]);
     const receipt = JSON.parse(stdout);
     assert.equal(receipt.revision, 1);
-    assert.equal(receipt.itemCount, 4);
+    assert.equal(receipt.itemCount, 5);
     assert.match(await readFile(outputPath, "utf8"), /PR #42 会话清理方案/);
     await assert.rejects(
       execFileAsync(process.execPath, [renderCli, "--plan", planPath, "--output", planPath]),
@@ -385,7 +428,7 @@ test("approval service supports wait wakeups, SSE revision reload, offline recei
     assert.match(initialChunk, new RegExp(hashV1));
 
     const planV2 = samplePlan({ revision: 2, revisionNotes: "已按意见将测试报告默认调整为归档。" });
-    planV2.items[2].defaultAction = "archive";
+    planV2.items[3].defaultAction = "archive";
     await writeFile(`${files.planPath}.tmp`, JSON.stringify(planV2, null, 2));
     await rename(`${files.planPath}.tmp`, files.planPath);
 

@@ -41,6 +41,9 @@
   --group-keep-head: #e9eeed;
   --group-keep-body: #f6f8f8;
   --group-keep-line: #dce4e2;
+  --group-manual-sessions-head: #f5ecd7;
+  --group-manual-sessions-body: #fcf9f1;
+  --group-manual-sessions-line: #e9dbb8;
   --accent-bar-height: 3px;
   --page-max: 1080px;
   --gutter: 32px;
@@ -294,7 +297,8 @@ summary:focus-visible {
 .stat-dot.is-delete { background: var(--danger); }
 .stat-dot.is-keep { background: var(--keep); }
 .stat-dot.is-transition { background: var(--transition); }
-.stat-dot.is-blocked { background: var(--amber); }
+.stat-dot.is-manual-sessions { background: var(--amber); }
+.stat-dot.is-blocked { background: var(--danger); }
 
 .toolbar-actions {
   display: inline-flex;
@@ -453,6 +457,15 @@ summary:focus-visible {
   --group-shadow: rgb(46 62 60 / 20%);
 }
 
+.action-group[data-action-group="manual_sessions"] {
+  --group-head: var(--group-manual-sessions-head);
+  --group-body: var(--group-manual-sessions-body);
+  --group-line: var(--group-manual-sessions-line);
+  --group-title: #7c4f12;
+  --group-index: var(--amber);
+  --group-shadow: rgb(142 91 20 / 22%);
+}
+
 .sticky-anchor {
   display: block;
   height: 0;
@@ -592,7 +605,21 @@ summary:focus-visible {
   width: 100%;
 }
 
-.action-btn-group.is-four {
+.action-btn-group[data-btn-count="1"] {
+  grid-template-columns: 1fr;
+  width: 58px;
+}
+
+.action-btn-group[data-btn-count="2"] {
+  grid-template-columns: repeat(2, 1fr);
+  width: 112px;
+}
+
+.action-btn-group[data-btn-count="3"] {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.action-btn-group[data-btn-count="4"] {
   grid-template-columns: repeat(4, 1fr);
 }
 
@@ -886,10 +913,22 @@ summary:focus-visible {
   border: 1px solid var(--line);
 }
 
+.pill-session-name {
+  background: var(--marrs-wash);
+  color: var(--marrs-ink);
+  border: 1px solid #bfe0da;
+}
+
 .pill-session-tool {
   background: var(--session-tool-wash);
   color: var(--session-tool-deep);
   border: 1px solid var(--group-archive-session-line);
+}
+
+.pill-session-tool-unsupported {
+  background: var(--amber-wash);
+  color: var(--amber);
+  border: 1px solid var(--amber-line);
 }
 
 .pill-risk-low {

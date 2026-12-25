@@ -38,6 +38,7 @@ export const copy = {
     statDelete: "直接删除",
     statKeep: "保留现状",
     statTransition: "流转工作项",
+    statManualSessions: "需手动归档会话",
     statBlocked: "安全阻断",
     filterModified: "仅看已调整",
     expandAll: "展开全部命令",
@@ -51,7 +52,8 @@ export const copy = {
     modifiedTag: "已调整",
     blockedTag: "BLOCKED",
     machinePrefix: "机器：",
-    sessionToolPrefix: "会话工具：",
+    sessionNamePrefix: "会话：",
+    sessionToolPrefix: "工具：",
     copy: "复制",
     copied: "已复制",
     addNote: "添加意见",
@@ -59,6 +61,7 @@ export const copy = {
     notePlaceholder: "输入针对此项的调整说明或保留理由...",
     detailsSummary: "查看归属证据、精确命令与恢复方式",
     evidenceLabel: "归属证据",
+    sessionNameLabel: "会话名称",
     sessionToolLabel: "会话工具",
     targetLabel: "归档目标",
     commandLabel: "精确命令",
@@ -108,11 +111,15 @@ export const copy = {
         title: "保留现状",
         description: "默认不作自动变更的项目，含跨机器委派人工选择项、受保护项或触发安全门禁的阻断项。",
       },
+      manual_sessions: {
+        title: "不支持工具归档的会话（需手动处理）",
+        description: "以下会话所属工具暂未提供原生会话归档能力，无法自动归档；请结合会话名称与链接在对应工具中手动归档或关闭。",
+      },
     },
     risks: {
-      LOW: "LOW · 低风险",
-      MEDIUM: "MEDIUM · 中风险",
-      HIGH: "HIGH · 高风险",
+      LOW: "LOW",
+      MEDIUM: "MEDIUM",
+      HIGH: "HIGH",
     },
   },
   en: {
@@ -134,6 +141,7 @@ export const copy = {
     statDelete: "Delete directly",
     statKeep: "Keep as is",
     statTransition: "Transition item",
+    statManualSessions: "Manual session archive",
     statBlocked: "Blocked",
     filterModified: "Modified only",
     expandAll: "Expand all commands",
@@ -147,7 +155,8 @@ export const copy = {
     modifiedTag: "Adjusted",
     blockedTag: "BLOCKED",
     machinePrefix: "Host: ",
-    sessionToolPrefix: "Session tool: ",
+    sessionNamePrefix: "Session: ",
+    sessionToolPrefix: "Tool: ",
     copy: "Copy",
     copied: "Copied",
     addNote: "Add note",
@@ -155,6 +164,7 @@ export const copy = {
     notePlaceholder: "Enter adjustment notes or reasons to keep/change this item...",
     detailsSummary: "Inspect ownership evidence, exact command, and recovery",
     evidenceLabel: "Evidence",
+    sessionNameLabel: "Session name",
     sessionToolLabel: "Session tool",
     targetLabel: "Archive target",
     commandLabel: "Command",
@@ -204,11 +214,15 @@ export const copy = {
         title: "Keep As Is",
         description: "Items left untouched by default, including delegated remote choices, protected files, and safety-blocked entries.",
       },
+      manual_sessions: {
+        title: "Sessions Without Native Archive Tool (Manual Handling)",
+        description: "These sessions belong to tools that do not expose a native archive capability and cannot be archived automatically; handle them manually in their respective tools.",
+      },
     },
     risks: {
-      LOW: "LOW risk",
-      MEDIUM: "MEDIUM risk",
-      HIGH: "HIGH risk",
+      LOW: "LOW",
+      MEDIUM: "MEDIUM",
+      HIGH: "HIGH",
     },
   },
 };
@@ -307,6 +321,14 @@ export const validateCleanupPlan = (plan) => {
     }
     if (!VALID_RISKS.includes(item.risk)) throw new Error(`Invalid risk for ${item.id}: ${item.risk}`);
     validateSafeHttpUrl(item.link || "", `items[${item.id}].link`);
+    if (item.sessionArchiveUnsupported) {
+      if (item.allowedActions.includes("archive_session")) {
+        throw new Error(`Session item ${item.id} with sessionArchiveUnsupported cannot include archive_session`);
+      }
+      if (item.defaultAction !== "keep" || item.command !== "none") {
+        throw new Error(`Unsupported-archive session ${item.id} must default to keep with Command: none`);
+      }
+    }
     if (item.blocked) {
       requireString(item.blockedReason, `items[${item.id}].blockedReason`);
       if (item.defaultAction !== "keep" || item.command !== "none") {
@@ -417,32 +439,29 @@ const ACTION_ICONS = {
   transition: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.3 2.3 4.8-4.8"></path></svg>`,
 };
 
-const selectButtonSlots = (allowedActions) => {
-  if (allowedActions.includes("transition")) return ["transition", "delete", "keep"];
-  if (allowedActions.includes("archive_session")) {
-    const hasFileArchive = allowedActions.includes("archive");
-    const hasDelete = allowedActions.includes("delete");
-    if (hasFileArchive && hasDelete) return ["archive", "archive_session", "delete", "keep"];
-    if (hasDelete) return ["archive_session", "delete", "keep"];
-    return ["archive", "archive_session", "keep"];
-  }
-  return ["archive", "delete", "keep"];
-};
+const ACTION_DISPLAY_ORDER = ["archive", "archive_session", "transition", "delete", "keep"];
+
+// Render only actions genuinely supported by this item so unsupported capabilities never appear.
+const selectSupportedButtons = (allowedActions) =>
+  ACTION_DISPLAY_ORDER.filter((action) => allowedActions.includes(action));
+
+const resolveItemGroup = (item) =>
+  item.sessionArchiveUnsupported && item.defaultAction === "keep"
+    ? "manual_sessions"
+    : item.defaultAction;
 
 const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
-  const buttonSlots = selectButtonSlots(item.allowedActions);
-  const groupClass = buttonSlots.length === 4 ? "action-btn-group is-four" : "action-btn-group";
+  const buttonSlots = selectSupportedButtons(item.allowedActions);
+  const defaultGroup = resolveItemGroup(item);
 
   const actionButtons = buttonSlots
     .map((action) => {
-      const allowed = item.allowedActions.includes(action);
       const active = action === item.defaultAction;
       const baseLabel = labels.actions[action] || action;
       const actionLabel = action === "archive_session" && item.sessionTool
         ? `${baseLabel}（${item.sessionTool}）`
         : baseLabel;
-      const tooltip = allowed ? actionLabel : `${baseLabel}（${labels.actionUnavailable}）`;
-      return `<button type="button" class="action-icon-btn${active ? " is-active" : ""}" data-action="${escapeHtml(action)}" aria-label="${escapeHtml(actionLabel)}" aria-pressed="${active ? "true" : "false"}" title="${escapeHtml(tooltip)}"${allowed ? "" : " disabled"}>${ACTION_ICONS[action] || ""}</button>`;
+      return `<button type="button" class="action-icon-btn${active ? " is-active" : ""}" data-action="${escapeHtml(action)}" aria-label="${escapeHtml(actionLabel)}" aria-pressed="${active ? "true" : "false"}" title="${escapeHtml(actionLabel)}">${ACTION_ICONS[action] || ""}</button>`;
     })
     .join("");
 
@@ -451,6 +470,12 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
     ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>`
     : escapeHtml(item.title);
 
+  const sessionNamePill = item.sessionName
+    ? `<span class="pill pill-session-name">${escapeHtml(`${labels.sessionNamePrefix}${item.sessionName}`)}</span>`
+    : "";
+  const sessionToolPill = item.sessionTool
+    ? `<span class="pill ${item.sessionArchiveUnsupported ? "pill-session-tool-unsupported" : "pill-session-tool"}">${escapeHtml(`${labels.sessionToolPrefix}${item.sessionTool}`)}</span>`
+    : "";
   const categoryPill = categoryTitle
     ? `<span class="pill pill-category">${escapeHtml(categoryTitle)}</span>`
     : "";
@@ -458,14 +483,14 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
   const machinePill = item.machine
     ? `<span class="pill pill-type">${escapeHtml(`${labels.machinePrefix}${item.machine}`)}</span>`
     : "";
-  const sessionToolPill = item.sessionTool
-    ? `<span class="pill pill-session-tool">${escapeHtml(`${labels.sessionToolPrefix}${item.sessionTool}`)}</span>`
-    : "";
   const blockedNote = item.blocked
     ? `<p class="item-blocked-note">${escapeHtml(item.blockedReason)}</p>`
     : "";
   const reasonHtml = item.classificationReason
     ? `<p class="item-reason">${escapeHtml(item.classificationReason)}</p>`
+    : "";
+  const sessionNameRow = item.sessionName
+    ? `<div><dt>${escapeHtml(labels.sessionNameLabel)}</dt><dd>${escapeHtml(item.sessionName)}</dd></div>`
     : "";
   const sessionToolRow = item.sessionTool
     ? `<div><dt>${escapeHtml(labels.sessionToolLabel)}</dt><dd><code>${escapeHtml(item.sessionTool)}</code></dd></div>`
@@ -474,10 +499,10 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
     ? `<div><dt>${escapeHtml(labels.targetLabel)}</dt><dd><code>${escapeHtml(item.targetPath)}</code></dd></div>`
     : "";
 
-  return `<li class="cleanup-item${item.blocked ? " is-blocked" : ""}" data-item-id="${escapeHtml(item.id)}" data-default-action="${escapeHtml(item.defaultAction)}" data-current-action="${escapeHtml(item.defaultAction)}" data-category-id="${escapeHtml(item.category)}" data-original-index="${originalIndex}">
+  return `<li class="cleanup-item${item.blocked ? " is-blocked" : ""}" data-item-id="${escapeHtml(item.id)}" data-default-action="${escapeHtml(item.defaultAction)}" data-current-action="${escapeHtml(item.defaultAction)}" data-default-group="${escapeHtml(defaultGroup)}" data-category-id="${escapeHtml(item.category)}" data-original-index="${originalIndex}">
   <div class="item-main">
     <div class="item-controls">
-      <div class="${groupClass}" role="group" aria-label="${escapeHtml(item.title)}">
+      <div class="action-btn-group" data-btn-count="${buttonSlots.length}" role="group" aria-label="${escapeHtml(item.title)}">
         ${actionButtons}
       </div>
       <span class="action-active-caption">${escapeHtml(labels.actions[item.defaultAction] || item.defaultAction)}</span>
@@ -489,14 +514,15 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
         <h3 class="item-title">${titleHtml}</h3>
       </div>
       <div class="item-tags-row">
-        ${categoryPill}
-        <span class="pill pill-type">${escapeHtml(item.resourceType)}</span>
-        ${sessionToolPill}
-        ${machinePill}
+        <span class="pill pill-modified" hidden>${escapeHtml(labels.modifiedTag)}</span>
         <span class="pill ${riskClass}">${escapeHtml(labels.risks[item.risk] || item.risk)}</span>
         ${blockedPill}
+        ${sessionNamePill}
+        ${sessionToolPill}
+        ${categoryPill}
+        <span class="pill pill-type">${escapeHtml(item.resourceType)}</span>
+        ${machinePill}
         <span class="pill pill-default">${escapeHtml(labels.defaultPrefix)}${escapeHtml(labels.actions[item.defaultAction] || item.defaultAction)}</span>
-        <span class="pill pill-modified" hidden>${escapeHtml(labels.modifiedTag)}</span>
       </div>
       <div class="item-path-row">
         <code class="item-path">${escapeHtml(item.pathOrRef)}</code>
@@ -511,6 +537,7 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
         <summary>${escapeHtml(labels.detailsSummary)}</summary>
         <dl class="detail-grid">
           <div><dt>${escapeHtml(labels.evidenceLabel)}</dt><dd>${escapeHtml(item.evidence)}</dd></div>
+          ${sessionNameRow}
           ${sessionToolRow}
           ${targetRow}
           <div><dt>${escapeHtml(labels.commandLabel)}</dt><dd><pre><code>${escapeHtml(item.command)}</code></pre></dd></div>
@@ -532,9 +559,10 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     ? `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; connect-src 'self'; base-uri 'none'; form-action 'none'`
     : `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
 
-  const counts = { archive: 0, archive_session: 0, delete: 0, keep: 0, transition: 0, blocked: 0 };
+  const counts = { archive: 0, archive_session: 0, delete: 0, keep: 0, transition: 0, manual_sessions: 0, blocked: 0 };
   for (const item of plan.items) {
     counts[item.defaultAction] = (counts[item.defaultAction] || 0) + 1;
+    if (item.sessionArchiveUnsupported) counts.manual_sessions += 1;
     if (item.blocked) counts.blocked += 1;
   }
 
@@ -557,29 +585,31 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
   const categoryTitleMap = new Map(plan.categories.map((category) => [category.id, category.title]));
   const hasSessionArchiveOption = plan.items.some((item) => item.allowedActions.includes("archive_session"));
   const hasTransitionOption = plan.items.some((item) => item.allowedActions.includes("transition"));
-  const actionOrder = [
+  const hasManualSessions = plan.items.some((item) => Boolean(item.sessionArchiveUnsupported));
+  const groupOrder = [
     "archive",
     ...(hasSessionArchiveOption ? ["archive_session"] : []),
     "delete",
     ...(hasTransitionOption ? ["transition"] : []),
     "keep",
+    ...(hasManualSessions ? ["manual_sessions"] : []),
   ];
   let visibleGroupIndex = 0;
 
   // Render every eligible action group container (empty ones start hidden) so moving an item immediately lands in its target group.
-  const actionGroupsHtml = actionOrder
-    .map((action) => {
+  const actionGroupsHtml = groupOrder
+    .map((groupId) => {
       const groupItems = plan.items
         .map((item, idx) => ({ item, idx }))
-        .filter(({ item }) => item.defaultAction === action);
+        .filter(({ item }) => resolveItemGroup(item) === groupId);
       const isEmpty = groupItems.length === 0;
       if (!isEmpty) visibleGroupIndex += 1;
       const indexText = String(isEmpty ? 0 : visibleGroupIndex).padStart(2, "0");
-      const meta = labels.actionGroups[action] || { title: labels.actions[action] || action, description: "" };
+      const meta = labels.actionGroups[groupId] || { title: labels.actions[groupId] || groupId, description: "" };
       const descHtml = meta.description
         ? `<p class="action-group-desc">${escapeHtml(meta.description)}</p>`
         : "";
-      return `<section class="action-group" data-action-group="${escapeHtml(action)}"${isEmpty ? " hidden" : ""}>
+      return `<section class="action-group" data-action-group="${escapeHtml(groupId)}"${isEmpty ? " hidden" : ""}>
   <header class="action-group-head">
     <div>
       <div class="action-group-title-wrap">
@@ -603,6 +633,10 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
 
   const transitionStat = counts.transition > 0 || hasTransitionOption
     ? `<span class="stat-pill"><span class="stat-dot is-transition"></span>${escapeHtml(labels.statTransition)} <strong data-stat-count="transition">${counts.transition}</strong></span>`
+    : "";
+
+  const manualSessionsStat = counts.manual_sessions > 0
+    ? `<span class="stat-pill"><span class="stat-dot is-manual-sessions"></span>${escapeHtml(labels.statManualSessions)} <strong>${counts.manual_sessions}</strong></span>`
     : "";
 
   const blockedStat = counts.blocked > 0
@@ -692,6 +726,7 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
         <span class="stat-pill"><span class="stat-dot is-delete"></span>${escapeHtml(labels.statDelete)} <strong data-stat-count="delete">${counts.delete}</strong></span>
         <span class="stat-pill"><span class="stat-dot is-keep"></span>${escapeHtml(labels.statKeep)} <strong data-stat-count="keep">${counts.keep}</strong></span>
         ${transitionStat}
+        ${manualSessionsStat}
         ${blockedStat}
       </div>
       <div class="toolbar-actions">

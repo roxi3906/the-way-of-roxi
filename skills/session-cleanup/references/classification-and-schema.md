@@ -7,7 +7,8 @@ Read this reference when organizing detected cleanup candidates into structured 
 Use canonical action identifiers in JSON while rendering localized labels in the approval page:
 
 - `archive`: Move a task-owned asset without overwrite into the main repository's Git-ignored private archive `<main-repository-root>/.ai/session-archive/<delivery-id>/`.
-- `archive_session`: Archive a session or thread directly using the corresponding host tool's native session-management capability (for example, `t3_thread_organize` in T3 Code, the local conversation archive API in Antigravity, or an equivalent host session CLI/tool). Always specify `sessionTool` and the exact tool operation in `command`, and never invoke it without explicit approval.
+- `archive_session`: Archive a session or thread directly using the corresponding host tool's native session-management capability (for example, `t3_thread_organize` in T3 Code, the local conversation archive API in Antigravity, or an equivalent host session CLI/tool). Always specify `sessionName`, `sessionTool`, and the exact tool operation in `command`, and never invoke it without explicit approval. Only include actions genuinely supported by the item (for example, do not offer `archive` to the main repository private directory for a host-managed session thread that has no local file to move).
+- Sessions without native archive support: When a session's host tool does not expose a native session-management archive capability, set `sessionArchiveUnsupported: true`, omit `archive_session` from `allowedActions`, set `defaultAction: "keep"` and `command: "none"`, and include `sessionName` and `sessionTool`. The approval page organizes these entries into a dedicated **Sessions Without Native Archive Tool** section (`manual_sessions`) for manual handling.
 - `delete`: Permanently remove verified task-owned reproducible data, a clean worktree, a verified local/remote task branch, or stop a task-owned temporary service.
 - `keep`: Leave the resource untouched.
 - `transition`: Move a verified bound project-management work item to its workflow-resolved successful terminal state.
@@ -111,7 +112,9 @@ Store `plan.json`, `decision.json`, `approval.html`, and `service.json` together
 - `delivery.id`, `delivery.title`, `delivery.mainRepoRoot`, `delivery.archiveDir`, and `delivery.pr.state` are required. `delivery.pr.url` and item `link`, when non-empty, must be credential-free `http:` or `https:` URLs.
 - Every item must have a unique `id`, a `category` present in `categories`, non-empty `resourceType`, `title`, `pathOrRef`, `evidence`, `command`, and `recovery`.
 - `defaultAction` must be one of `archive`, `archive_session`, `delete`, `keep`, `transition` and must appear in `allowedActions`.
-- Optional `sessionTool` (string) identifies the corresponding host tool's session-management capability when `archive_session` is offered.
+- Optional `sessionName` (string) identifies the session's human-readable name when a cleanup item represents a session or thread.
+- Optional `sessionTool` (string) identifies the corresponding host tool's session-management capability.
+- Optional `sessionArchiveUnsupported` (boolean): when `true`, `allowedActions` must not include `archive_session`, `defaultAction` must be `"keep"`, and `command` must be `"none"`.
 - `risk` must be `LOW`, `MEDIUM`, or `HIGH`.
 - When `blocked` is `true`, `blockedReason` must be non-empty, `defaultAction` must be `"keep"`, and `command` must be `"none"`.
 
