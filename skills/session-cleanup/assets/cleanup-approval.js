@@ -33,6 +33,7 @@
     liveError: root.dataset.copyLiveError || "刷新异常，当前显示上一有效版本",
     actionLabels: {
       archive: root.dataset.copyActionArchive || "归档至私有目录",
+      archive_session: root.dataset.copyActionArchiveSession || "通过工具归档会话",
       delete: root.dataset.copyActionDelete || "直接删除",
       keep: root.dataset.copyActionKeep || "保留现状",
       transition: root.dataset.copyActionTransition || "流转至终态",
@@ -178,7 +179,7 @@
   };
 
   const updateCounts = (states) => {
-    const counts = { archive: 0, delete: 0, keep: 0, transition: 0 };
+    const counts = { archive: 0, archive_session: 0, delete: 0, keep: 0, transition: 0 };
     for (const state of states) {
       if (Object.hasOwn(counts, state.selectedAction)) counts[state.selectedAction] += 1;
     }

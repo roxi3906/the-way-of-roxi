@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const VALID_ACTIONS = ["archive", "delete", "keep", "transition"];
+export const VALID_ACTIONS = ["archive", "archive_session", "delete", "keep", "transition"];
 export const VALID_RISKS = ["LOW", "MEDIUM", "HIGH"];
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -34,6 +34,7 @@ export const copy = {
     generatedAt: "整理时间",
     revisionNotes: "修订说明",
     statArchive: "归档至私有目录",
+    statArchiveSession: "工具归档会话",
     statDelete: "直接删除",
     statKeep: "保留现状",
     statTransition: "流转工作项",
@@ -50,6 +51,7 @@ export const copy = {
     modifiedTag: "已调整",
     blockedTag: "BLOCKED",
     machinePrefix: "机器：",
+    sessionToolPrefix: "会话工具：",
     copy: "复制",
     copied: "已复制",
     addNote: "添加意见",
@@ -57,6 +59,7 @@ export const copy = {
     notePlaceholder: "输入针对此项的调整说明或保留理由...",
     detailsSummary: "查看归属证据、精确命令与恢复方式",
     evidenceLabel: "归属证据",
+    sessionToolLabel: "会话工具",
     targetLabel: "归档目标",
     commandLabel: "精确命令",
     recoveryLabel: "恢复方式",
@@ -79,6 +82,7 @@ export const copy = {
     offlineNotice: "此文件为自包含离线审批快照，用于审计留存；交互审批请通过本地审批服务链接打开。",
     actions: {
       archive: "归档至私有目录",
+      archive_session: "通过工具归档会话",
       delete: "直接删除",
       keep: "保留现状",
       transition: "流转至终态",
@@ -87,6 +91,10 @@ export const copy = {
       archive: {
         title: "转移到主仓库私有目录归档",
         description: "不可重现资产与会话记录（创意、架构、思路、实施方案等），无覆盖转移至主仓库私有归档目录。",
+      },
+      archive_session: {
+        title: "通过工具归档会话",
+        description: "调用对应宿主工具的原生会话管理能力（如 T3 线程归档、Antigravity 会话归档等）直接归档会话。",
       },
       delete: {
         title: "直接删除",
@@ -122,6 +130,7 @@ export const copy = {
     generatedAt: "Prepared at",
     revisionNotes: "Revision notes",
     statArchive: "Archive to private dir",
+    statArchiveSession: "Archive via tool",
     statDelete: "Delete directly",
     statKeep: "Keep as is",
     statTransition: "Transition item",
@@ -138,6 +147,7 @@ export const copy = {
     modifiedTag: "Adjusted",
     blockedTag: "BLOCKED",
     machinePrefix: "Host: ",
+    sessionToolPrefix: "Session tool: ",
     copy: "Copy",
     copied: "Copied",
     addNote: "Add note",
@@ -145,6 +155,7 @@ export const copy = {
     notePlaceholder: "Enter adjustment notes or reasons to keep/change this item...",
     detailsSummary: "Inspect ownership evidence, exact command, and recovery",
     evidenceLabel: "Evidence",
+    sessionToolLabel: "Session tool",
     targetLabel: "Archive target",
     commandLabel: "Command",
     recoveryLabel: "Recovery",
@@ -167,6 +178,7 @@ export const copy = {
     offlineNotice: "Self-contained offline snapshot kept for audit records. Use the local approval URL for interactive review.",
     actions: {
       archive: "Archive to private dir",
+      archive_session: "Archive via session tool",
       delete: "Delete directly",
       keep: "Keep as is",
       transition: "Transition to terminal",
@@ -175,6 +187,10 @@ export const copy = {
       archive: {
         title: "Archive to Main Repository Private Directory",
         description: "Non-reproducible assets and session records moved without overwrite into the Git-ignored private archive.",
+      },
+      archive_session: {
+        title: "Archive Session via Host Tool",
+        description: "Use the corresponding host tool's native session-management capability (e.g., T3 thread organize or Antigravity conversation archive) to archive the session.",
       },
       delete: {
         title: "Delete Directly",
@@ -395,23 +411,37 @@ const resolveLabels = (language, overrides) => {
 
 const ACTION_ICONS = {
   archive: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="4" rx="1"></rect><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8"></path><path d="M10 12h4"></path></svg>`,
+  archive_session: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 1 1 18 0z"></path><path d="M9 11.5h6"></path><path d="M10 14.5h4"></path></svg>`,
   delete: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path></svg>`,
   keep: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-2.9 8.7-7 10-4.1-1.3-7-5.4-7-10V6l7-3z"></path><path d="M9.5 12.2l1.7 1.7 3.5-3.6"></path></svg>`,
   transition: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M8.5 12.2l2.3 2.3 4.8-4.8"></path></svg>`,
 };
 
+const selectButtonSlots = (allowedActions) => {
+  if (allowedActions.includes("transition")) return ["transition", "delete", "keep"];
+  if (allowedActions.includes("archive_session")) {
+    const hasFileArchive = allowedActions.includes("archive");
+    const hasDelete = allowedActions.includes("delete");
+    if (hasFileArchive && hasDelete) return ["archive", "archive_session", "delete", "keep"];
+    if (hasDelete) return ["archive_session", "delete", "keep"];
+    return ["archive", "archive_session", "keep"];
+  }
+  return ["archive", "delete", "keep"];
+};
+
 const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
-  // Always render a consistent 3-icon button group; work items swap the first slot to "transition".
-  const buttonSlots = item.allowedActions.includes("transition")
-    ? ["transition", "delete", "keep"]
-    : ["archive", "delete", "keep"];
+  const buttonSlots = selectButtonSlots(item.allowedActions);
+  const groupClass = buttonSlots.length === 4 ? "action-btn-group is-four" : "action-btn-group";
 
   const actionButtons = buttonSlots
     .map((action) => {
       const allowed = item.allowedActions.includes(action);
       const active = action === item.defaultAction;
-      const actionLabel = labels.actions[action] || action;
-      const tooltip = allowed ? actionLabel : `${actionLabel}（${labels.actionUnavailable}）`;
+      const baseLabel = labels.actions[action] || action;
+      const actionLabel = action === "archive_session" && item.sessionTool
+        ? `${baseLabel}（${item.sessionTool}）`
+        : baseLabel;
+      const tooltip = allowed ? actionLabel : `${baseLabel}（${labels.actionUnavailable}）`;
       return `<button type="button" class="action-icon-btn${active ? " is-active" : ""}" data-action="${escapeHtml(action)}" aria-label="${escapeHtml(actionLabel)}" aria-pressed="${active ? "true" : "false"}" title="${escapeHtml(tooltip)}"${allowed ? "" : " disabled"}>${ACTION_ICONS[action] || ""}</button>`;
     })
     .join("");
@@ -428,11 +458,17 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
   const machinePill = item.machine
     ? `<span class="pill pill-type">${escapeHtml(`${labels.machinePrefix}${item.machine}`)}</span>`
     : "";
+  const sessionToolPill = item.sessionTool
+    ? `<span class="pill pill-session-tool">${escapeHtml(`${labels.sessionToolPrefix}${item.sessionTool}`)}</span>`
+    : "";
   const blockedNote = item.blocked
     ? `<p class="item-blocked-note">${escapeHtml(item.blockedReason)}</p>`
     : "";
   const reasonHtml = item.classificationReason
     ? `<p class="item-reason">${escapeHtml(item.classificationReason)}</p>`
+    : "";
+  const sessionToolRow = item.sessionTool
+    ? `<div><dt>${escapeHtml(labels.sessionToolLabel)}</dt><dd><code>${escapeHtml(item.sessionTool)}</code></dd></div>`
     : "";
   const targetRow = item.targetPath
     ? `<div><dt>${escapeHtml(labels.targetLabel)}</dt><dd><code>${escapeHtml(item.targetPath)}</code></dd></div>`
@@ -441,7 +477,7 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
   return `<li class="cleanup-item${item.blocked ? " is-blocked" : ""}" data-item-id="${escapeHtml(item.id)}" data-default-action="${escapeHtml(item.defaultAction)}" data-current-action="${escapeHtml(item.defaultAction)}" data-category-id="${escapeHtml(item.category)}" data-original-index="${originalIndex}">
   <div class="item-main">
     <div class="item-controls">
-      <div class="action-btn-group" role="group" aria-label="${escapeHtml(item.title)}">
+      <div class="${groupClass}" role="group" aria-label="${escapeHtml(item.title)}">
         ${actionButtons}
       </div>
       <span class="action-active-caption">${escapeHtml(labels.actions[item.defaultAction] || item.defaultAction)}</span>
@@ -455,6 +491,7 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
       <div class="item-tags-row">
         ${categoryPill}
         <span class="pill pill-type">${escapeHtml(item.resourceType)}</span>
+        ${sessionToolPill}
         ${machinePill}
         <span class="pill ${riskClass}">${escapeHtml(labels.risks[item.risk] || item.risk)}</span>
         ${blockedPill}
@@ -474,6 +511,7 @@ const renderItemRow = (item, labels, categoryTitle, originalIndex) => {
         <summary>${escapeHtml(labels.detailsSummary)}</summary>
         <dl class="detail-grid">
           <div><dt>${escapeHtml(labels.evidenceLabel)}</dt><dd>${escapeHtml(item.evidence)}</dd></div>
+          ${sessionToolRow}
           ${targetRow}
           <div><dt>${escapeHtml(labels.commandLabel)}</dt><dd><pre><code>${escapeHtml(item.command)}</code></pre></dd></div>
           <div><dt>${escapeHtml(labels.recoveryLabel)}</dt><dd>${escapeHtml(item.recovery)}</dd></div>
@@ -494,7 +532,7 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     ? `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; connect-src 'self'; base-uri 'none'; form-action 'none'`
     : `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
 
-  const counts = { archive: 0, delete: 0, keep: 0, transition: 0, blocked: 0 };
+  const counts = { archive: 0, archive_session: 0, delete: 0, keep: 0, transition: 0, blocked: 0 };
   for (const item of plan.items) {
     counts[item.defaultAction] = (counts[item.defaultAction] || 0) + 1;
     if (item.blocked) counts.blocked += 1;
@@ -517,10 +555,15 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     : "";
 
   const categoryTitleMap = new Map(plan.categories.map((category) => [category.id, category.title]));
+  const hasSessionArchiveOption = plan.items.some((item) => item.allowedActions.includes("archive_session"));
   const hasTransitionOption = plan.items.some((item) => item.allowedActions.includes("transition"));
-  const actionOrder = hasTransitionOption
-    ? ["archive", "delete", "transition", "keep"]
-    : ["archive", "delete", "keep"];
+  const actionOrder = [
+    "archive",
+    ...(hasSessionArchiveOption ? ["archive_session"] : []),
+    "delete",
+    ...(hasTransitionOption ? ["transition"] : []),
+    "keep",
+  ];
   let visibleGroupIndex = 0;
 
   // Render every eligible action group container (empty ones start hidden) so moving an item immediately lands in its target group.
@@ -554,7 +597,11 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     })
     .join("\n");
 
-  const transitionStat = counts.transition > 0 || plan.items.some((item) => item.allowedActions.includes("transition"))
+  const sessionArchiveStat = counts.archive_session > 0 || hasSessionArchiveOption
+    ? `<span class="stat-pill"><span class="stat-dot is-archive-session"></span>${escapeHtml(labels.statArchiveSession)} <strong data-stat-count="archive_session">${counts.archive_session}</strong></span>`
+    : "";
+
+  const transitionStat = counts.transition > 0 || hasTransitionOption
     ? `<span class="stat-pill"><span class="stat-dot is-transition"></span>${escapeHtml(labels.statTransition)} <strong data-stat-count="transition">${counts.transition}</strong></span>`
     : "";
 
@@ -586,6 +633,7 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     `data-copy-moved-toast="${escapeHtml(labels.movedToast)}"`,
     `data-copy-jump-to-moved="${escapeHtml(labels.jumpToMoved)}"`,
     `data-copy-action-archive="${escapeHtml(labels.actions.archive)}"`,
+    `data-copy-action-archive-session="${escapeHtml(labels.actions.archive_session)}"`,
     `data-copy-action-delete="${escapeHtml(labels.actions.delete)}"`,
     `data-copy-action-keep="${escapeHtml(labels.actions.keep)}"`,
     `data-copy-action-transition="${escapeHtml(labels.actions.transition)}"`,
@@ -640,6 +688,7 @@ export const renderCleanupApprovalHtml = (plan, options = {}) => {
     <section class="summary-strip" aria-label="Cleanup summary">
       <div class="stat-pills">
         <span class="stat-pill"><span class="stat-dot is-archive"></span>${escapeHtml(labels.statArchive)} <strong data-stat-count="archive">${counts.archive}</strong></span>
+        ${sessionArchiveStat}
         <span class="stat-pill"><span class="stat-dot is-delete"></span>${escapeHtml(labels.statDelete)} <strong data-stat-count="delete">${counts.delete}</strong></span>
         <span class="stat-pill"><span class="stat-dot is-keep"></span>${escapeHtml(labels.statKeep)} <strong data-stat-count="keep">${counts.keep}</strong></span>
         ${transitionStat}

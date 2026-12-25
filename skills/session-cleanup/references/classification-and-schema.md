@@ -7,6 +7,7 @@ Read this reference when organizing detected cleanup candidates into structured 
 Use canonical action identifiers in JSON while rendering localized labels in the approval page:
 
 - `archive`: Move a task-owned asset without overwrite into the main repository's Git-ignored private archive `<main-repository-root>/.ai/session-archive/<delivery-id>/`.
+- `archive_session`: Archive a session or thread directly using the corresponding host tool's native session-management capability (for example, `t3_thread_organize` in T3 Code, the local conversation archive API in Antigravity, or an equivalent host session CLI/tool). Always specify `sessionTool` and the exact tool operation in `command`, and never invoke it without explicit approval.
 - `delete`: Permanently remove verified task-owned reproducible data, a clean worktree, a verified local/remote task branch, or stop a task-owned temporary service.
 - `keep`: Leave the resource untouched.
 - `transition`: Move a verified bound project-management work item to its workflow-resolved successful terminal state.
@@ -15,12 +16,12 @@ Use canonical action identifiers in JSON while rendering localized labels in the
 
 Classify every detected task-owned item by resource type and assign its `defaultAction` and `classificationReason` before requesting approval:
 
-1. **Non-reproducible assets & session records (`non_reproducible_assets`)** — default `archive`, `allowedActions: ["archive", "keep", "delete"]`:
+1. **Non-reproducible assets & session records (`non_reproducible_assets`)** — default `archive`, `allowedActions: ["archive", "keep", "delete"]` (or include `"archive_session"` when the item is a session/thread managed by a host tool with native session-archiving support, plus optional `sessionTool` naming that tool):
    - Creative production materials, ideation drafts, and content briefs.
    - Architecture designs, technical proposals, RFCs, and system diagrams.
    - Thinking notes, research analyses, decision ledgers, and problem-solving writeups.
-   - Implementation plans, rollout checklists, and session transcripts/records.
-   - Rationale: These artifacts capture original human/agent reasoning and cannot be reliably regenerated once deleted.
+   - Implementation plans, rollout checklists, and session transcripts/records/threads.
+   - Rationale: These artifacts capture original human/agent reasoning and cannot be reliably regenerated once deleted. When a session is managed by a host tool with native archive capability, expose `archive_session` so the user can choose to archive the session via that tool directly, archive its transcript to the private repo directory (`archive`), or keep it untouched (`keep`).
 
 2. **Reproducible test, acceptance & ephemeral artifacts (`reproducible_artifacts`)** — default `delete`, `allowedActions: ["delete", "archive", "keep"]`:
    - Test data, test reports, and test mock/fixture datasets.
@@ -38,7 +39,7 @@ Classify every detected task-owned item by resource type and assign its `default
 5. **Bound project-management work items (`work_items`)** — default `transition` when workflow metadata and acceptance evidence verify, `allowedActions: ["transition", "keep"]`:
    - If metadata, legal transition, or acceptance is unavailable, set `defaultAction: "keep"`, `blocked: true`, `risk: "HIGH"`, and `command: "none"`.
 
-6. **Delegated sessions & paths on other machines (`remote_delegations`)** — default `keep`, `allowedActions: ["keep", "archive"]`:
+6. **Delegated sessions & paths on other machines (`remote_delegations`)** — default `keep`, `allowedActions: ["keep", "archive"]` (or `["keep", "archive_session", "archive"]` for delegated sessions when the linked host tool supports remote session archiving):
    - Group by machine/environment in metadata. Selecting `archive` records scope only and triggers a revision/re-verification pass on the target machine rather than cross-machine mutation.
 
 7. **Protected & unknown content**:
@@ -109,7 +110,8 @@ Store `plan.json`, `decision.json`, `approval.html`, and `service.json` together
 - `schemaVersion` must be `1`; `revision` must be a positive integer; `language` must be `"zh"` or `"en"` (custom UI copy may be supplied via `labels`).
 - `delivery.id`, `delivery.title`, `delivery.mainRepoRoot`, `delivery.archiveDir`, and `delivery.pr.state` are required. `delivery.pr.url` and item `link`, when non-empty, must be credential-free `http:` or `https:` URLs.
 - Every item must have a unique `id`, a `category` present in `categories`, non-empty `resourceType`, `title`, `pathOrRef`, `evidence`, `command`, and `recovery`.
-- `defaultAction` must be one of `archive`, `delete`, `keep`, `transition` and must appear in `allowedActions`.
+- `defaultAction` must be one of `archive`, `archive_session`, `delete`, `keep`, `transition` and must appear in `allowedActions`.
+- Optional `sessionTool` (string) identifies the corresponding host tool's session-management capability when `archive_session` is offered.
 - `risk` must be `LOW`, `MEDIUM`, or `HIGH`.
 - When `blocked` is `true`, `blockedReason` must be non-empty, `defaultAction` must be `"keep"`, and `command` must be `"none"`.
 

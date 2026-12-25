@@ -83,6 +83,26 @@ const samplePlan = (overrides = {}) => ({
       link: "",
     },
     {
+      id: "session-thread",
+      category: "non_reproducible_assets",
+      resourceType: "开发会话",
+      sessionTool: "T3 Code (t3_thread_organize)",
+      title: "PR #42 主开发线程",
+      pathOrRef: "t3://thread/demo-42",
+      targetPath: "/tmp/main-repo/.ai/session-archive/pr-42-deadbeef/session-42.md",
+      defaultAction: "archive_session",
+      allowedActions: ["archive", "archive_session", "keep"],
+      risk: "LOW",
+      blocked: false,
+      blockedReason: "",
+      classificationReason: "宿主提供原生会话管理归档能力，可直接通过工具归档会话或导出至私有目录。",
+      evidence: "本次交付主线程，状态已完成。",
+      command: "t3_thread_organize(threadId=\"demo-42\", action=\"archive\")",
+      recovery: "在 T3 Code 归档列表中可重新打开该线程。",
+      machine: "",
+      link: "",
+    },
+    {
       id: "test-report",
       category: "reproducible_artifacts",
       resourceType: "测试报告",
@@ -151,12 +171,16 @@ test("renderer validates schema, escapes untrusted HTML, enforces Marrs Green th
 
   // Action-based grouping, distinct group surfaces, sticky shadow headings, 3-icon two-click button group, and tags below title.
   assert.match(htmlOffline, /data-action-group="archive"/);
+  assert.match(htmlOffline, /data-action-group="archive_session"/);
   assert.match(htmlOffline, /data-action-group="delete"/);
   assert.match(htmlOffline, /data-action-group="keep"/);
   assert.match(htmlOffline, /--group-archive-body:/);
+  assert.match(htmlOffline, /--group-archive-session-body:/);
   assert.match(htmlOffline, /--group-delete-body:/);
   assert.match(htmlOffline, /--group-transition-body:/);
   assert.match(htmlOffline, /--group-keep-body:/);
+  assert.match(htmlOffline, /T3 Code \(t3_thread_organize\)/);
+  assert.match(htmlOffline, /通过工具归档会话/);
   assert.match(htmlOffline, /\.action-group-head\.is-stuck/);
   assert.match(htmlOffline, /bindStickyHeadings/);
   assert.match(htmlOffline, /armActionChange/);
@@ -174,6 +198,13 @@ test("renderer validates schema, escapes untrusted HTML, enforces Marrs Green th
       itemMainHtml.indexOf('class="item-tags-row"') > itemMainHtml.indexOf('class="item-title-row"'),
     "Attributes and tags must be placed below the item title",
   );
+
+  // Session item offers archive, archive_session, and keep in its 3-icon button group.
+  const sessionBlock = htmlOffline.match(/data-item-id="session-thread"[\s\S]*?<\/div>\s*<span class="action-active-caption"/)?.[0] || "";
+  assert.equal((sessionBlock.match(/class="action-icon-btn/g) || []).length, 3);
+  assert.match(sessionBlock, /data-action="archive"(?![^>]*disabled)/);
+  assert.match(sessionBlock, /data-action="archive_session"(?![^>]*disabled)/);
+  assert.match(sessionBlock, /data-action="keep"(?![^>]*disabled)/);
 
   // Branch item renders 3 icon buttons with archive disabled while delete and keep remain enabled.
   const branchBlock = htmlOffline.match(/data-item-id="remote-branch"[\s\S]*?<\/div>\s*<span class="action-active-caption"/)?.[0] || "";
@@ -194,12 +225,12 @@ test("schema validator rejects unsafe URLs, disallowed defaults, and executable 
   assert.throws(() => validateCleanupPlan(badUrl), /Unsafe URL/);
 
   const badDefault = samplePlan();
-  badDefault.items[2].defaultAction = "archive";
+  badDefault.items[3].defaultAction = "archive";
   assert.throws(() => validateCleanupPlan(badDefault), /allowedActions/);
 
   const badBlocked = samplePlan();
-  badBlocked.items[1].blocked = true;
-  badBlocked.items[1].blockedReason = "Dirty worktree";
+  badBlocked.items[2].blocked = true;
+  badBlocked.items[2].blockedReason = "Dirty worktree";
   assert.throws(() => validateCleanupPlan(badBlocked), /Blocked item/);
 });
 
@@ -268,7 +299,7 @@ test("render CLI renders standalone snapshot and refuses overwriting plan input"
     const { stdout } = await execFileAsync(process.execPath, [renderCli, "--plan", planPath, "--output", outputPath]);
     const receipt = JSON.parse(stdout);
     assert.equal(receipt.revision, 1);
-    assert.equal(receipt.itemCount, 3);
+    assert.equal(receipt.itemCount, 4);
     assert.match(await readFile(outputPath, "utf8"), /PR #42 会话清理方案/);
     await assert.rejects(
       execFileAsync(process.execPath, [renderCli, "--plan", planPath, "--output", planPath]),
@@ -354,7 +385,7 @@ test("approval service supports wait wakeups, SSE revision reload, offline recei
     assert.match(initialChunk, new RegExp(hashV1));
 
     const planV2 = samplePlan({ revision: 2, revisionNotes: "已按意见将测试报告默认调整为归档。" });
-    planV2.items[1].defaultAction = "archive";
+    planV2.items[2].defaultAction = "archive";
     await writeFile(`${files.planPath}.tmp`, JSON.stringify(planV2, null, 2));
     await rename(`${files.planPath}.tmp`, files.planPath);
 

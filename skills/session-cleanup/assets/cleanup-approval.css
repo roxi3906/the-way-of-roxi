@@ -22,10 +22,16 @@
   --keep-wash: #eff3f2;
   --transition: #1c7594;
   --transition-deep: #13566e;
+  --session-tool: #4a5d96;
+  --session-tool-deep: #344472;
+  --session-tool-wash: #edf1fa;
   /* Distinct content-area surface palettes per cleanup action */
   --group-archive-head: #e1f3ef;
   --group-archive-body: #f2faf8;
   --group-archive-line: #d2e9e4;
+  --group-archive-session-head: #e5ebf7;
+  --group-archive-session-body: #f4f6fb;
+  --group-archive-session-line: #d3dced;
   --group-delete-head: #f9e6e5;
   --group-delete-body: #fdf5f5;
   --group-delete-line: #f0d5d3;
@@ -284,6 +290,7 @@ summary:focus-visible {
 }
 
 .stat-dot.is-archive { background: var(--marrs); }
+.stat-dot.is-archive-session { background: var(--session-tool); }
 .stat-dot.is-delete { background: var(--danger); }
 .stat-dot.is-keep { background: var(--keep); }
 .stat-dot.is-transition { background: var(--transition); }
@@ -408,6 +415,15 @@ summary:focus-visible {
   --group-title: var(--marrs-deep);
   --group-index: var(--marrs);
   --group-shadow: rgb(0 78 75 / 24%);
+}
+
+.action-group[data-action-group="archive_session"] {
+  --group-head: var(--group-archive-session-head);
+  --group-body: var(--group-archive-session-body);
+  --group-line: var(--group-archive-session-line);
+  --group-title: var(--session-tool-deep);
+  --group-index: var(--session-tool);
+  --group-shadow: rgb(52 68 114 / 22%);
 }
 
 .action-group[data-action-group="delete"] {
@@ -576,6 +592,10 @@ summary:focus-visible {
   width: 100%;
 }
 
+.action-btn-group.is-four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .action-icon-btn {
   appearance: none;
   position: relative;
@@ -618,6 +638,12 @@ summary:focus-visible {
   color: #ffffff;
 }
 
+.action-icon-btn[data-action="archive_session"].is-active {
+  background: var(--session-tool);
+  border-color: var(--session-tool);
+  color: #ffffff;
+}
+
 .action-icon-btn[data-action="delete"].is-active {
   background: var(--danger);
   border-color: var(--danger);
@@ -646,6 +672,13 @@ summary:focus-visible {
   border-color: var(--marrs);
   color: var(--marrs-deep);
   box-shadow: 0 0 0 3px rgba(0, 140, 140, 0.2);
+}
+
+.action-icon-btn[data-action="archive_session"].is-armed {
+  background: var(--session-tool-wash);
+  border-color: var(--session-tool);
+  color: var(--session-tool-deep);
+  box-shadow: 0 0 0 3px rgba(74, 93, 150, 0.22);
 }
 
 .action-icon-btn[data-action="delete"].is-armed {
@@ -685,6 +718,12 @@ summary:focus-visible {
   border-color: #a8d8d0;
   background: var(--marrs-wash);
   color: var(--marrs-deep);
+}
+
+.action-confirm-hint[data-target-action="archive_session"] {
+  border-color: #bcc8e6;
+  background: var(--session-tool-wash);
+  color: var(--session-tool-deep);
 }
 
 .action-confirm-hint[data-target-action="delete"] {
@@ -845,6 +884,12 @@ summary:focus-visible {
   background: #ffffff;
   color: var(--ink-secondary);
   border: 1px solid var(--line);
+}
+
+.pill-session-tool {
+  background: var(--session-tool-wash);
+  color: var(--session-tool-deep);
+  border: 1px solid var(--group-archive-session-line);
 }
 
 .pill-risk-low {
